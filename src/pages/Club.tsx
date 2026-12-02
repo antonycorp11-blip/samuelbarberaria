@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { exec, useDb } from '@/data/store'
 import { METHOD_LABEL } from '@/domain/finance'
 import { formatBps, formatBRL } from '@/domain/money'
-import { cancelSubscription, payCharge, planDaysLabel, subscribe, subscriptionMetrics, upsertPlan } from '@/domain/subscriptions'
+import { cancelSubscription, firstMonthPrice, payCharge, planDaysLabel, subscribe, subscriptionMetrics, upsertPlan } from '@/domain/subscriptions'
 import { brDate, weekdayNames } from '@/domain/time'
 import type { ID, PaymentMethod, Plan, Subscription } from '@/domain/types'
 import {
@@ -24,6 +24,9 @@ function PlanForm({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
   const [serviceIds, setServiceIds] = useState<ID[]>(plan?.serviceIds ?? [])
   const [discount, setDiscount] = useState(plan?.productDiscountBps ?? 1000)
   const [serviceDiscount, setServiceDiscount] = useState(plan?.serviceDiscountBps ?? 0)
+  const [firstMonth, setFirstMonth] = useState(plan?.firstMonthPriceCents ?? 0)
+  const [birthdayGift, setBirthdayGift] = useState(plan?.birthdayFreeService ?? false)
+  const [referralGift, setReferralGift] = useState(plan?.referralFreeService ?? false)
   const [days, setDays] = useState<number[]>(plan?.allowedDays ?? [])
   const [benefits, setBenefits] = useState(plan?.benefits.join('\n') ?? '')
   const [active, setActive] = useState(plan?.active ?? true)
@@ -31,7 +34,8 @@ function PlanForm({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
     const ok = attempt(
       () => exec(upsertPlan, {
         id: plan?.id, name, priceCents: price, visitsPerCycle: unlimited ? null : Number(visits), serviceIds, productDiscountBps: discount,
-        serviceDiscountBps: serviceDiscount, allowedDays: days.length === 7 ? [] : [...days].sort((a, b) => a - b),
+        serviceDiscountBps: serviceDiscount, firstMonthPriceCents: firstMonth > 0 ? firstMonth : null,
+        birthdayFreeService: birthdayGift, referralFreeService: referralGift, allowedDays: days.length === 7 ? [] : [...days].sort((a, b) => a - b),
         benefits: benefits.split('\n').map((b) => b.trim()).filter(Boolean), active,
       }),
       'Plano salvo',
@@ -42,6 +46,9 @@ function PlanForm({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
     <Sheet title={plan ? 'Editar plano' : 'Novo plano'} onClose={onClose} footer={<Button variant="primary" block onClick={save}>Salvar</Button>}>
       <Field label="Nome"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Mensalidade"><MoneyInput value={price} onChange={setPrice} /></Field>
+      <Field label="Preço do 1º mês" hint="Só nas assinaturas pelo link. Zero = mesmo valor da mensalidade.">
+        <MoneyInput value={firstMonth} onChange={setFirstMonth} />
+      </Field>
       <div>
         <span className="mb-1.5 block text-[13px] font-bold text-muted">Serviços inclusos</span>
         <Chips
@@ -69,6 +76,8 @@ function PlanForm({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
         <PercentInput value={serviceDiscount} onChange={setServiceDiscount} />
       </Field>
       <Field label="Desconto em produtos (%)"><PercentInput value={discount} onChange={setDiscount} /></Field>
+      <Toggle checked={birthdayGift} onChange={setBirthdayGift} label="Serviço grátis no aniversário" hint="No dia do aniversário, uma vez por ano" />
+      <Toggle checked={referralGift} onChange={setReferralGift} label="Serviço grátis por indicação" hint="Para cada cliente novo que o assinante indicar" />
       <Field label="Benefícios" hint="Um por linha."><Textarea value={benefits} onChange={(e) => setBenefits(e.target.value)} /></Field>
       {plan && <Toggle checked={active} onChange={setActive} label="Disponível para novas assinaturas" />}
     </Sheet>
@@ -269,10 +278,13 @@ export default function ClubPage() {
                     </div>
                     <div className="mt-1 text-[13px] text-muted">
                       {[
+                        firstMonthPrice(p) < p.priceCents ? `1º mês ${formatBRL(firstMonthPrice(p))}` : null,
                         planDaysLabel(p) ?? 'todos os dias',
                         p.visitsPerCycle === null ? 'ilimitado' : `${p.visitsPerCycle} visitas/mês`,
                         p.serviceDiscountBps ? `${formatBps(p.serviceDiscountBps)} em avulsos` : null,
-                        `${formatBps(p.productDiscountBps)} em produtos`,
+                        p.productDiscountBps ? `${formatBps(p.productDiscountBps)} em produtos` : null,
+                        p.birthdayFreeService ? 'brinde no aniversário' : null,
+                        p.referralFreeService ? 'grátis por indicação' : null,
                       ].filter(Boolean).join(' · ')}
                     </div>
                     {p.benefits.length > 0 && <div className="mt-1 text-[13px] text-muted">{p.benefits.join(' · ')}</div>}

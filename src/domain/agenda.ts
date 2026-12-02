@@ -318,7 +318,7 @@ function dayLoad(s: DbState, barberId: ID, date: DateKey) {
 }
 
 export const bookOnline: Command<
-  { name: string; phone: string; email: string; birthDate: string; serviceIds: ID[]; barberId: ID; start: ISO; marketingOptIn: boolean; coupon?: string | null },
+  { name: string; phone: string; email: string; birthDate: string; serviceIds: ID[]; barberId: ID; start: ISO; marketingOptIn: boolean; coupon?: string | null; referrerPhone?: string | null },
   Appointment
 > = (d, i, ctx) => {
   const s = base(d)
@@ -350,6 +350,8 @@ export const bookOnline: Command<
       birthday: i.birthDate.slice(5),
       notes: '',
       marketingOptIn: i.marketingOptIn,
+      // Quem indicou: só conta para cliente novo e quando o celular é de outro cliente cadastrado.
+      referredBy: (i.referrerPhone && d.clients.find((c) => c.phone === normalizePhone(i.referrerPhone as string))?.id) || null,
       stamps: 0,
       rewards: 0,
       createdAt: ctx.now,

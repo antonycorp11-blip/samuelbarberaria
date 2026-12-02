@@ -4,7 +4,7 @@ import { audit, base, must, type Command } from './engine'
 import { fail } from './errors'
 import { enqueue, welcomeMessage } from './messages'
 import { formatBRL } from './money'
-import { closeChargeCommission, createCharge, renewIfDue, settleCharge } from './subscriptions'
+import { closeChargeCommission, createCharge, firstMonthPrice, renewIfDue, settleCharge } from './subscriptions'
 import { addDays, addMonths, brDate, dateKey } from './time'
 import type { DbState, ID, Subscription } from './types'
 
@@ -31,7 +31,10 @@ export function validCpf(value: string): boolean {
 export interface OnlineSubscription {
   subscriptionId: ID
   planName: string
+  /** Primeira cobrança (preço do 1º mês, quando o plano tem). */
   amountCents: number
+  /** Mensalidade normal, das cobranças seguintes. */
+  regularCents: number
   email: string
 }
 
@@ -81,7 +84,7 @@ export const startOnlineSubscription: Command<
   }
   d.subscriptions.push(sub)
   audit(d, ctx, 'assinatura.online.iniciar', sub.id)
-  return { subscriptionId: sub.id, planName: plan.name, amountCents: plan.priceCents, email }
+  return { subscriptionId: sub.id, planName: plan.name, amountCents: firstMonthPrice(plan), regularCents: plan.priceCents, email }
 }
 
 export const linkGateway: Command<{ subscriptionId: ID; checkoutId?: string; externalId?: string; pixAutomatic?: 'offered' | 'off' }> = (d, i) => {
@@ -275,4 +278,9 @@ export function remoteToClose(subs: Subscription[]): { id: ID; externalId: strin
 export const markRemoteClosed: Command<{ subscriptionId: ID }> = (d, i) => {
   const g = d.subscriptions.find((x) => x.id === i.subscriptionId)?.gateway
   if (g) g.remoteClosed = true
+}
+
+/** Aviso no celular da equipe para algo que precisa ser resolvido à mão no Asaas. */
+export const warnTeam: Command<{ subject: string; body: string; dedupeKey: string }> = (d, i, ctx) => {
+  enqueue(d, ctx, { channel: 'push', to: 'equipe', clientId: null, kind: 'new_subscriber', subject: i.subject, body: i.body, dedupeKey: i.dedupeKey })
 }

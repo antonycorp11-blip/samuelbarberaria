@@ -11,7 +11,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Falha no en
 
 export default function NotificationsPage() {
   const db = useDb()
-  const [server, setServer] = useState<{ email: boolean; push: boolean } | null>(null)
+  const [server, setServer] = useState<{ email: boolean; push: boolean; sender?: string | null } | null>(null)
   const [push, setPush] = useState<PushStatus | null>(null)
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState('')
@@ -52,6 +52,11 @@ export default function NotificationsPage() {
 
       <Section title="E-mail">
         <Card className="space-y-3 p-3.5">
+          {server?.sender && (
+            <p className="text-sm text-muted">
+              Os e-mails saem de <span className="font-semibold text-ink">{server.sender}</span>. Se não chegar, olhe em Spam e Promoções; mandar para este mesmo endereço cai em Enviados, não na Caixa de entrada.
+            </p>
+          )}
           <Field label="Enviar para"><Input inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" /><EmailFix email={email} onFix={setEmail} /></Field>
           <Button
             variant="primary"

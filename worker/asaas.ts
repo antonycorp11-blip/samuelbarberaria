@@ -26,6 +26,7 @@ export interface AsaasSubscription {
   checkoutSession?: string | null
   externalReference?: string | null
   pixAutomaticAuthorizationMode?: string | null
+  value?: number
 }
 
 export interface AsaasPixQrCode {
@@ -108,6 +109,14 @@ export function asaas(env: AsaasEnv, http: typeof fetch = fetch) {
         return call<AsaasSubscription>('/subscriptions', { method: 'POST', body: body('DISABLED') })
       }
     },
+    /** Novo valor das próximas cobranças (usado depois do 1º mês com desconto, no cartão). */
+    updateSubscriptionValue: (id: string, valueCents: number) =>
+      call<AsaasSubscription>(`/subscriptions/${encodeURIComponent(id)}`, {
+        method: 'PUT', body: JSON.stringify({ value: valueCents / 100, updatePendingPayments: true }),
+      }),
+    /** Valor de uma cobrança ainda não paga (1º mês com desconto, no Pix). */
+    updatePaymentValue: (id: string, valueCents: number) =>
+      call<AsaasPayment>(`/payments/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ value: valueCents / 100 }) }),
     subscriptionPayments: (id: string) => call<{ data: AsaasPayment[] }>(`/subscriptions/${encodeURIComponent(id)}/payments`),
     pixQrCode: (paymentId: string) => call<AsaasPixQrCode>(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`),
     getPayment: (id: string) => call<AsaasPayment>(`/payments/${encodeURIComponent(id)}`),

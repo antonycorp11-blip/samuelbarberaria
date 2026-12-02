@@ -34,7 +34,7 @@ const loadImage = (src: string) =>
   })
 
 /** Cartaz pronto para imprimir no balcão ou postar no Instagram (1080x1350). */
-async function poster(text: string, title: string, caption: string): Promise<Blob> {
+async function poster(text: string, title: string, caption: string, extra?: string): Promise<Blob> {
   const canvas = document.createElement('canvas')
   canvas.width = 1080
   canvas.height = 1350
@@ -62,14 +62,20 @@ async function poster(text: string, title: string, caption: string): Promise<Blo
   g.fillStyle = '#f5f0e7'
   g.font = '40px Georgia, serif'
   g.fillText(caption, 540, y0 + side + 90, 980)
+  // Linha extra em dourado, como a chamada do clube no cartaz do agendamento.
+  if (extra) {
+    g.fillStyle = '#d9a441'
+    g.font = 'bold 36px sans-serif'
+    g.fillText(extra, 540, y0 + side + 148, 980)
+  }
   g.fillStyle = '#a89e90'
   g.font = '30px sans-serif'
-  g.fillText('Aponte a câmera do celular', 540, y0 + side + 150)
+  g.fillText('Aponte a câmera do celular', 540, y0 + side + (extra ? 205 : 150))
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b as Blob), 'image/png'))
 }
 
-export function QrSheet({ text, title, caption, onClose }: { text: string; title: string; caption: string; onClose: () => void }) {
-  const file = async () => new File([await poster(text, title, caption)], 'qr-barbearia.png', { type: 'image/png' })
+export function QrSheet({ text, title, caption, extra, onClose }: { text: string; title: string; caption: string; extra?: string; onClose: () => void }) {
+  const file = async () => new File([await poster(text, title, caption, extra)], 'qr-barbearia.png', { type: 'image/png' })
   const download = async () => {
     const url = URL.createObjectURL(await file())
     const a = document.createElement('a')
@@ -88,6 +94,7 @@ export function QrSheet({ text, title, caption, onClose }: { text: string; title
       <div className="flex flex-col items-center gap-3 rounded-2xl bg-raised p-5">
         <QrSvg text={text} />
         <p className="text-center text-sm text-muted">{caption}</p>
+        {extra && <p className="text-center text-sm font-bold text-brass">{extra}</p>}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" onClick={() => void share()}><Share2 size={17} /> Compartilhar</Button>

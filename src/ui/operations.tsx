@@ -17,7 +17,7 @@ import { upsertClient } from '@/domain/clients'
 import { DomainError } from '@/domain/errors'
 import { METHOD_LABEL } from '@/domain/finance'
 import { formatBRL } from '@/domain/money'
-import { activeSubscription, checkout, quote, type CheckoutItem } from '@/domain/sales'
+import { activeSubscription, birthdayGiftFor, checkout, quote, type CheckoutItem } from '@/domain/sales'
 import { planDaysLabel, planValidOn } from '@/domain/subscriptions'
 import { addDays, brDate, dateKey, dayLabel, timeOf, toISO, weekdayLabel } from '@/domain/time'
 import type { Appointment, AppointmentStatus, DateKey, ID, ISO, PaymentMethod } from '@/domain/types'
@@ -428,6 +428,8 @@ export function CheckoutSheet({ appointment, onClose, onBack }: { appointment?: 
   const coverable = Boolean(plan && visitsLeft > 0 && hasPlanService && !offDay)
   const [useSub, setUseSub] = useState(true)
   const [useReward, setUseReward] = useState(false)
+  const [useGift, setUseGift] = useState(false)
+  const giftAvailable = Boolean(birthdayGiftFor(db, clientId, dateKey(nowISO())))
   const [payments, setPayments] = useState<{ method: PaymentMethod; amountCents: number }[]>([{ method: 'pix', amountCents: 0 }])
   const [received, setReceived] = useState(0)
   const [scanning, setScanning] = useState(false)
@@ -439,6 +441,7 @@ export function CheckoutSheet({ appointment, onClose, onBack }: { appointment?: 
     appointmentId: appointment?.id ?? null, clientId, barberId: barberId ?? '', items,
     couponCode: appliedCoupon || undefined, manualDiscountCents: manual,
     useSubscription: coverable && useSub, useReward: useReward && (client?.rewards ?? 0) > 0,
+    useBirthdayGift: useGift && giftAvailable,
   }
   let q: ReturnType<typeof quote> | null = null
   let quoteError = ''
@@ -515,7 +518,7 @@ export function CheckoutSheet({ appointment, onClose, onBack }: { appointment?: 
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-semibold">{ref?.name}</div>
                 <div className="tnum text-[13px] text-muted">
-                  {line?.coverage === 'subscription' ? 'Coberto pelo plano' : line?.coverage === 'reward' ? 'Recompensa' : line && line.discountCents > 0 ? (
+                  {line?.coverage === 'subscription' ? 'Coberto pelo plano' : line?.coverage === 'reward' ? 'Serviço grátis' : line?.coverage === 'gift' ? 'Brinde de aniversário' : line && line.discountCents > 0 ? (
                     <><s className="opacity-60">{formatBRL(line.grossCents)}</s> {formatBRL(line.netCents)}</>
                   ) : formatBRL(line?.netCents ?? 0)}
                 </div>
@@ -576,8 +579,11 @@ export function CheckoutSheet({ appointment, onClose, onBack }: { appointment?: 
           hint={visitsLeft === Infinity ? 'Plano ilimitado' : `${visitsLeft} visita(s) restante(s) no ciclo`}
         />
       )}
+      {giftAvailable && (
+        <Toggle checked={useGift} onChange={setUseGift} label="Brinde de aniversário 🎂" hint="Assinante faz aniversário hoje: um serviço grátis, uma vez por ano" />
+      )}
       {(client?.rewards ?? 0) > 0 && (
-        <Toggle checked={useReward} onChange={setUseReward} label="Resgatar cartão fidelidade" hint="Serviço de maior valor sai grátis" />
+        <Toggle checked={useReward} onChange={setUseReward} label="Resgatar serviço grátis" hint={`${client?.rewards} disponível(is): fidelidade ou indicação. O serviço de maior valor sai grátis.`} />
       )}
 
       <div className="grid grid-cols-[1fr_auto] gap-2">

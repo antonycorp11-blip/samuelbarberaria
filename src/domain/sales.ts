@@ -1,5 +1,6 @@
 import { audit, base, must, requireBarberScope, requireOwner, type Command, type Ctx } from './engine'
 import { fail } from './errors'
+import { enqueue } from './messages'
 import { allocate, applyBps } from './money'
 import { dateKey } from './time'
 import { planDaysLabel, planValidOn } from './subscriptions'
@@ -21,12 +22,34 @@ export interface CheckoutInput {
   manualDiscountCents?: number
   useSubscription?: boolean
   useReward?: boolean
+  /** Brinde de aniversário do clube: um serviço grátis no dia, uma vez por ano. */
+  useBirthdayGift?: boolean
   payments: { method: PaymentMethod; amountCents: number }[]
 }
 
 export function activeSubscription(s: DbState, clientId: ID | null): Subscription | undefined {
   if (!clientId) return undefined
   return s.subscriptions.find((x) => x.clientId === clientId && x.status === 'active')
+}
+
+/** Dia e mês do aniversário (MM-DD), da data completa ou do cadastro antigo. */
+function birthdayOf(c: Client): string | null {
+  return c.birthDate ? c.birthDate.slice(5) : c.birthday
+}
+
+/** Assinatura que dá direito ao brinde de aniversário hoje, se houver. */
+export function birthdayGiftFor(s: DbState, clientId: ID | null, today: string): Subscription | null {
+  const client = clientId ? s.clients.find((c) => c.id === clientId) : null
+  const sub = activeSubscription(s, clientId)
+  const plan = sub && s.plans.find((p) => p.id === sub.planId)
+  const birthday = client && birthdayOf(client)
+  if (!sub || !plan?.birthdayFreeService || !birthday) return null
+  const year = Number(today.slice(0, 4))
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  // Quem nasceu em 29/02 comemora no dia 28 nos anos que não são bissextos.
+  const isToday = birthday === today.slice(5) || (birthday === '02-29' && !leap && today.slice(5) === '02-28')
+  if (!isToday || sub.birthdayGiftYear === year) return null
+  return sub
 }
 
 export function couponProblem(c: Coupon | undefined, today: string, baseCents: number): string | null {
@@ -49,6 +72,7 @@ export interface Quote {
   coupon: Coupon | null
   subscription: Subscription | null
   usedReward: boolean
+  usedBirthdayGift: boolean
 }
 
 /** Calcula a venda sem gravar nada. A tela e o fechamento usam a mesma conta. */
@@ -123,6 +147,21 @@ export function quote(s: DbState, i: Omit<CheckoutInput, 'payments'>, ctx: Pick<
     usedReward = true
   }
 
+  let usedBirthdayGift = false
+  if (i.useBirthdayGift) {
+    if (!birthdayGiftFor(s, i.clientId, today)) {
+      fail('no_birthday_gift', 'O brinde de aniversário vale para assinantes do clube no dia do aniversário, uma vez por ano.')
+    }
+    const target = items
+      .filter((x) => x.kind === 'service' && x.coverage === null)
+      .sort((a, b) => b.grossCents - a.grossCents)[0]
+    if (!target) fail('no_gift_target', 'Não há serviço para o brinde de aniversário.')
+    target.coverage = 'gift'
+    target.discountCents = target.grossCents
+    target.netCents = 0
+    usedBirthdayGift = true
+  }
+
   const remaining = items.reduce((sum, x) => sum + x.netCents, 0)
   let coupon: Coupon | null = null
   let extra = 0
@@ -148,7 +187,28 @@ export function quote(s: DbState, i: Omit<CheckoutInput, 'payments'>, ctx: Pick<
 
   const subtotalCents = items.reduce((sum, x) => sum + x.grossCents, 0)
   const totalCents = items.reduce((sum, x) => sum + x.netCents, 0)
-  return { items, subtotalCents, discountCents: subtotalCents - totalCents, totalCents, coupon, subscription: usedSub, usedReward }
+  return { items, subtotalCents, discountCents: subtotalCents - totalCents, totalCents, coupon, subscription: usedSub, usedReward, usedBirthdayGift }
+}
+
+/**
+ * Primeiro atendimento pago de um cliente indicado: quem indicou, se for assinante de um plano com o
+ * benefício, ganha um serviço grátis (vira uma recompensa, resgatada no caixa). Vale uma vez por cliente;
+ * o estorno desse primeiro atendimento não retira o crédito, para manter a regra simples.
+ */
+function creditReferral(d: DbState, ctx: Ctx, client: Client) {
+  if (!client.referredBy || client.referralCredited) return
+  if (d.sales.some((x) => x.clientId === client.id && x.status === 'paid')) return
+  const referrer = d.clients.find((c) => c.id === client.referredBy)
+  const sub = referrer && activeSubscription(d, referrer.id)
+  const plan = sub && d.plans.find((p) => p.id === sub.planId)
+  if (!referrer || !plan?.referralFreeService) return
+  referrer.rewards += 1
+  client.referralCredited = true
+  audit(d, ctx, 'cliente.indicacao.credito', referrer.id, `indicado=${client.id}`)
+  enqueue(d, ctx, {
+    channel: 'push', to: 'equipe', clientId: null, kind: 'new_subscriber', subject: 'Indicação premiada',
+    body: `${referrer.name} ganhou um serviço grátis pela indicação de ${client.name}.`, dedupeKey: `referral:${client.id}`,
+  })
 }
 
 function awardStamp(client: Client, required: number): boolean {
@@ -217,7 +277,7 @@ export const checkout: Command<CheckoutInput, Sale> = (d, i, ctx) => {
   for (const it of q.items) {
     const worker = must(s.barbers.find((b) => b.id === it.barberId), 'Profissional')
     // Na recompensa de fidelidade quem paga é a casa: o barbeiro recebe sobre o preço cheio.
-    const baseCents = it.coverage === 'reward' ? it.grossCents : it.netCents
+    const baseCents = it.coverage === 'reward' || it.coverage === 'gift' ? it.grossCents : it.netCents
     const bps = it.kind === 'service' ? worker.serviceBps : worker.productBps
     if (baseCents > 0 && bps > 0) {
       d.commissions.push({
@@ -248,6 +308,10 @@ export const checkout: Command<CheckoutInput, Sale> = (d, i, ctx) => {
   const client = i.clientId ? (d.clients.find((c) => c.id === i.clientId) as Client) : null
   if (client) {
     if (q.usedReward) client.rewards -= 1
+    if (q.usedBirthdayGift) {
+      const giftSub = activeSubscription(d, client.id)
+      if (giftSub) giftSub.birthdayGiftYear = Number(dateKey(ctx.now).slice(0, 4))
+    }
     if (q.items.some((x) => x.kind === 'service' && x.coverage === null)) {
       stampAwarded = true
       rewardEarned = awardStamp(client, s.settings.loyaltyStampsRequired)
@@ -258,8 +322,10 @@ export const checkout: Command<CheckoutInput, Sale> = (d, i, ctx) => {
     id: saleId, clientId: i.clientId, barberId: barber.id, appointmentId: appt?.id ?? null, items: q.items,
     subtotalCents: q.subtotalCents, discountCents: q.discountCents, totalCents: q.totalCents,
     couponId: q.coupon?.id ?? null, subscriptionId: q.subscription?.id ?? null, usedReward: q.usedReward,
+    usedBirthdayGift: q.usedBirthdayGift,
     stampAwarded, rewardEarned, payments, status: 'paid', at: ctx.now, refundedAt: null, refundReason: '',
   }
+  if (client) creditReferral(d, ctx, client)
   d.sales.push(sale)
   if (appt) {
     appt.status = 'completed'
@@ -320,6 +386,10 @@ export const refundSale: Command<{ saleId: ID; reason: string }> = (d, i, ctx) =
   const client = sale.clientId ? d.clients.find((c) => c.id === sale.clientId) : null
   if (client) {
     if (sale.usedReward) client.rewards += 1
+    if (sale.usedBirthdayGift) {
+      const year = Number(dateKey(sale.at).slice(0, 4))
+      for (const sub of d.subscriptions) if (sub.clientId === client.id && sub.birthdayGiftYear === year) sub.birthdayGiftYear = null
+    }
     if (sale.rewardEarned) {
       if (client.rewards > 0) {
         client.rewards -= 1

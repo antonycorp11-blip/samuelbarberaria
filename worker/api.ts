@@ -11,14 +11,16 @@ import { CANCEL_MARKER } from '../src/domain/messages'
 import { claimMessages, settleMessage } from '../src/domain/outbox'
 import {
   linkGateway, markRemoteClosed, recordGatewayPayment, recordGatewayRefund, recordPixRefused, remoteToClose, startOnlineSubscription,
-  syncGatewayStatus, syncPixAuthorization, validCpf,
+  syncGatewayStatus, syncPixAuthorization, validCpf, warnTeam,
 } from '../src/domain/gateway'
 import { viewFor, type Change } from '../src/domain/sync'
 import { dateKey, timeOf } from '../src/domain/time'
+import { formatBRL } from '../src/domain/money'
 import { PUSH_TEAM_ID } from '../src/domain/push'
 import { emptyState, type Actor, type DbState } from '../src/domain/types'
 import { asaas, AsaasError, PAID_STATUSES, validWebhookToken, type AsaasEnv } from './asaas'
 import { processOutbox, type OutboxMessage } from './outbox'
+import { mailSettings } from './email'
 import { createSession, readSession } from './session'
 import type { Database, ServerStore } from './store'
 
@@ -272,6 +274,7 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
     const appt = await store.execute(bookOnline, {
       name: b.name, phone: b.phone, email: b.email, birthDate: b.birthDate, serviceIds: serviceIds as string[], barberId: b.barberId, start: b.start,
       marketingOptIn: b.marketingOptIn === true, coupon: typeof b.coupon === 'string' ? b.coupon.slice(0, 20) : null,
+      referrerPhone: typeof b.referrerPhone === 'string' ? b.referrerPhone.slice(0, 30) : null,
     }, ctxFactory(PUBLIC_ACTOR))
     deps.later(deliver(deps))
     return json({ start: appt.start, end: appt.end, barberId: appt.barberId })
@@ -337,7 +340,7 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
       }
       const customer = await pay.customerFor({ name: b.name.trim(), cpf, email: started.email, phone: b.phone, externalReference: started.subscriptionId })
       const remote = await pay.createPixSubscription({
-        customer, amountCents: started.amountCents, firstDueDate: dateKey(now), description, subscriptionId: started.subscriptionId,
+        customer, amountCents: started.regularCents, firstDueDate: dateKey(now), description, subscriptionId: started.subscriptionId,
       })
       const automatic = remote.pixAutomaticAuthorizationMode === 'OPTIONAL'
       await store.execute(linkGateway, { subscriptionId: started.subscriptionId, externalId: remote.id, pixAutomatic: automatic ? 'offered' : 'off' }, systemCtx)
@@ -345,10 +348,20 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
         .filter((p) => !PAID_STATUSES.includes(p.status))
         .sort((x, y) => (x.dueDate ?? '').localeCompare(y.dueDate ?? ''))[0]
       if (!first) throw new Error('Asaas não gerou a primeira cobrança da assinatura no Pix.')
+      // A assinatura fica no valor normal (é ele que o Pix Automático autoriza); só a 1ª cobrança tem o desconto.
+      let charged = Math.round(first.value * 100)
+      if (started.amountCents < charged) {
+        try {
+          await pay.updatePaymentValue(first.id, started.amountCents)
+          charged = started.amountCents
+        } catch (e) {
+          console.error('Não foi possível aplicar o preço do 1º mês no Pix', e instanceof Error ? e.message : e)
+        }
+      }
       const qr = await pay.pixQrCode(first.id)
       deps.later(deliver(deps))
       return json({
-        pix: { payload: qr.payload, image: qr.encodedImage, expiresAt: qr.expirationDate, automatic },
+        pix: { payload: qr.payload, image: qr.encodedImage, expiresAt: qr.expirationDate, automatic, amountCents: charged },
         status: { id: started.subscriptionId, t: await signedToken('clube', started.subscriptionId, env) },
       })
     } catch (e) {
@@ -438,7 +451,7 @@ async function asaasWebhook(req: Request, deps: Deps) {
       const payment = await pay.getPayment(body.payment.id)
       if (PAID_STATUSES.includes(payment.status) && payment.subscription) {
         const sub = await pay.getSubscription(payment.subscription)
-        await store.execute(recordGatewayPayment, {
+        const result = await store.execute(recordGatewayPayment, {
           externalId: sub.id,
           checkoutId: sub.checkoutSession ?? null,
           subscriptionId: sub.externalReference ?? payment.externalReference ?? null,
@@ -447,6 +460,7 @@ async function asaasWebhook(req: Request, deps: Deps) {
           // Taxa real que o Asaas descontou: é ela que entra no caixa e no DRE.
           feeCents: typeof payment.netValue === 'number' ? Math.round((payment.value - payment.netValue) * 100) : null,
         }, systemCtx)
+        if (result === 'activated') await raiseAfterFirstMonth(sub, deps)
         deps.later(deliver(deps))
       }
     } else if ((event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') && body.payment?.id) {
@@ -484,6 +498,29 @@ async function asaasWebhook(req: Request, deps: Deps) {
     throw e
   }
   return json({ ok: true })
+}
+
+/**
+ * Cartão com preço do 1º mês: o checkout cria a assinatura com o valor promocional.
+ * Depois do 1º pagamento, as próximas cobranças passam para o valor normal do plano.
+ */
+async function raiseAfterFirstMonth(remote: { id: string; value?: number }, deps: Deps) {
+  const { state } = await deps.store.current()
+  const sub = state.subscriptions.find((x) => x.gateway?.externalId === remote.id)
+  const plan = sub && state.plans.find((p) => p.id === sub.planId)
+  if (!sub || !plan || sub.gateway?.method === 'pix' || typeof remote.value !== 'number') return
+  if (Math.round(remote.value * 100) >= plan.priceCents) return
+  try {
+    await asaas(deps.env, deps.http).updateSubscriptionValue(remote.id, plan.priceCents)
+  } catch (e) {
+    console.error('Não foi possível subir a assinatura para o valor normal', remote.id, e instanceof Error ? e.message : e)
+    const client = state.clients.find((c) => c.id === sub.clientId)
+    await deps.store.execute(warnTeam, {
+      subject: 'Ajuste no Asaas',
+      body: `Atualize no Asaas o valor da assinatura de ${client?.name ?? 'um assinante'} para ${formatBRL(plan.priceCents)} a partir do 2º mês.`,
+      dedupeKey: `raise:${sub.id}`,
+    }, systemCtx)
+  }
 }
 
 async function changePassword(req: Request, email: string, actor: Actor, deps: Deps) {
@@ -570,6 +607,8 @@ async function privateRoutes(path: string, req: Request, actor: Actor, deps: Dep
     return json({
       email: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
       push: Boolean(env.ONESIGNAL_APP_ID && env.ONESIGNAL_REST_API_KEY),
+      // Endereço que aparece como remetente (não é segredo; a senha de app é).
+      sender: mailSettings(env).from.email || null,
     })
   }
 
@@ -578,8 +617,10 @@ async function privateRoutes(path: string, req: Request, actor: Actor, deps: Dep
     if (!n) return fail('Mensagem inválida.', 400)
     try {
       await (n.channel === 'email' ? sendEmail(env, n) : sendPush(env, n, http))
+      console.log('Teste de envio', n.channel, 'ok')
       return json({ ok: true })
     } catch (e) {
+      console.error('Teste de envio', n.channel, 'falhou', describeError(e).message)
       return json({ error: describeError(e) }, 502)
     }
   }

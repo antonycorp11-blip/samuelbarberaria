@@ -63,6 +63,8 @@ class FakeAsaas {
   pixSubs: { body: Record<string, unknown> }[] = []
   /** Conta sem Pix Automático: o Asaas recusa a oferta. */
   pixAutomaticAllowed = true
+  /** Simula o Asaas recusando mudança de valor. */
+  failUpdates = false
   calls: string[] = []
   apiKeys = new Set<string>()
   handle(url: string, init: { method?: string; body?: string; headers?: Record<string, string> }) {
@@ -108,11 +110,21 @@ class FakeAsaas {
         found.deleted = true
         return Response.json({ deleted: true, id: found.id })
       }
+      if (init.method === 'PUT') {
+        const b = JSON.parse(init.body ?? '{}') as { value?: number }
+        if (this.failUpdates) return Response.json({ errors: [{ description: 'falhou' }] }, { status: 400 })
+        if (typeof b.value === 'number') found.value = b.value
+      }
       return Response.json(found)
     }
     const pay = path.match(/^\/payments\/(.+)$/)
     if (pay) {
       const found = this.payments.get(pay[1] as string)
+      if (found && init.method === 'PUT') {
+        if (this.failUpdates) return Response.json({ errors: [{ description: 'falhou' }] }, { status: 400 })
+        const b = JSON.parse(init.body ?? '{}') as { value?: number }
+        if (typeof b.value === 'number') found.value = b.value
+      }
       return found ? Response.json(found) : Response.json({ errors: [{ description: 'não encontrada' }] }, { status: 404 })
     }
     return Response.json({ errors: [{ description: 'rota desconhecida' }] }, { status: 404 })
@@ -324,6 +336,19 @@ describe('servidor como autoridade', () => {
     const second = await s.call('/api/public/book', { body: { ...base, name: 'Segundo', phone: '11977775555' } })
     expect(second.status).toBe(422)
     expect((await s.state(token)).clients.length).toBe(1)
+  })
+
+  it('agendamento público guarda quem indicou um cliente novo', async () => {
+    const pub = (await s.call('/api/public/state')).data as DbState
+    const slot = nextOpenSlot(pub)
+    const base = { email: 'a@teste.com', birthDate: '1990-03-15', serviceIds: [pub.services[0]!.id], barberId: slot.barberId, start: slot.start }
+    expect((await s.call('/api/public/book', { body: { ...base, name: 'Indicador', phone: '11977770001' } })).status).toBe(200)
+    const pub2 = (await s.call('/api/public/state')).data as DbState
+    const slot2 = nextOpenSlot(pub2)
+    expect((await s.call('/api/public/book', { body: { ...base, barberId: slot2.barberId, start: slot2.start, name: 'Indicado', phone: '11977770002', referrerPhone: '(11) 97777-0001' } })).status).toBe(200)
+    const st = await s.state(token)
+    const indicador = st.clients.find((c) => c.name === 'Indicador')!
+    expect(st.clients.find((c) => c.name === 'Indicado')!.referredBy).toBe(indicador.id)
   })
 
   it('agendamento público exige data de nascimento válida', async () => {
@@ -763,6 +788,57 @@ describe('clube pelo Asaas', () => {
     expect(pub.plans.map((p) => p.name)).toEqual(['Clube Corte'])
     expect(pub.subscriptions).toEqual([])
     expect(JSON.stringify(pub)).not.toContain('qualquer@email.com')
+  })
+})
+
+describe('preço do 1º mês no clube online', () => {
+  async function withPromo() {
+    const s = server()
+    const owner = await s.install()
+    const st = await s.state(owner)
+    await s.call('/api/command', { token: owner, body: { name: 'upsertPlan', input: {
+      name: 'Basic Clube', priceCents: 6500, firstMonthPriceCents: 5500, visitsPerCycle: null, serviceIds: [st.services[0]!.id],
+      productDiscountBps: 0, serviceDiscountBps: 1000, birthdayFreeService: true, referralFreeService: true, benefits: [],
+    } } })
+    const planId = (await s.state(owner)).plans[0]!.id
+    const base = { name: 'Paula Promo', phone: '11977776666', email: 'paula@teste.com', birthDate: '1992-07-20', planId }
+    return { s, owner, planId, base }
+  }
+
+  it('cartão: cobra o 1º mês com desconto e depois sobe a assinatura para o valor normal', async () => {
+    const { s, owner, base } = await withPromo()
+    await s.call('/api/public/club/subscribe', { body: base })
+    expect(s.gateway.checkouts.get('chk-1')?.value).toBe(55)
+    const asaasSub = s.gateway.completeCheckout('chk-1')
+    const payment = s.gateway.charge(asaasSub)
+    expect(await s.webhook(asaasWebhook('PAYMENT_CONFIRMED', { payment: { id: payment } }))).toBe(200)
+    expect((await s.state(owner)).charges[0]).toMatchObject({ amountCents: 5500, status: 'paid' })
+    expect(s.gateway.subscriptions.get(asaasSub)?.value).toBe(65)
+  })
+
+  it('cartão: se o Asaas recusar subir o valor, a equipe é avisada e o pagamento vale', async () => {
+    const { s, owner, base } = await withPromo()
+    await s.call('/api/public/club/subscribe', { body: base })
+    const asaasSub = s.gateway.completeCheckout('chk-1')
+    s.gateway.failUpdates = true
+    expect(await s.webhook(asaasWebhook('PAYMENT_CONFIRMED', { payment: { id: s.gateway.charge(asaasSub) } }))).toBe(200)
+    expect((await s.state(owner)).subscriptions[0]?.status).toBe('active')
+    expect(s.pushes.some((p) => p.includes('Atualize no Asaas o valor da assinatura de Paula Promo para R$'))).toBe(true)
+  })
+
+  it('Pix: a assinatura fica no valor normal e só a 1ª cobrança tem o desconto', async () => {
+    const { s, base } = await withPromo()
+    const r = await s.call('/api/public/club/subscribe', { body: { ...base, method: 'pix', cpf: '529.982.247-25' } })
+    expect(s.gateway.pixSubs[0]!.body).toMatchObject({ value: 65 })
+    expect(s.gateway.payments.get('pay_1')?.value).toBe(55)
+    expect(r.data.pix).toMatchObject({ amountCents: 5500 })
+  })
+
+  it('Pix: se o Asaas recusar o desconto, cobra o valor normal e mostra isso', async () => {
+    const { s, base } = await withPromo()
+    s.gateway.failUpdates = true
+    const r = await s.call('/api/public/club/subscribe', { body: { ...base, method: 'pix', cpf: '529.982.247-25' } })
+    expect(r.data.pix).toMatchObject({ amountCents: 6500 })
   })
 })
 

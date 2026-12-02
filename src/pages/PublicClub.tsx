@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api, nowISO } from '@/data/store'
 import { formatBps, formatBRL } from '@/domain/money'
-import { planDaysLabel } from '@/domain/subscriptions'
+import { firstMonthPrice, planDaysLabel } from '@/domain/subscriptions'
 import { dateKey } from '@/domain/time'
 import { emptyState, type DbState, type ID } from '@/domain/types'
 import { Button, Card, cx, Field, Input, toast } from '@/ui/kit'
@@ -16,6 +16,8 @@ interface PixCharge {
   image: string
   expiresAt: string
   automatic: boolean
+  /** Valor desta primeira cobrança. */
+  amountCents?: number
 }
 
 interface PixStarted {
@@ -98,6 +100,7 @@ function PixPayment({ started, onPaid, onBack }: { started: PixStarted; onPaid: 
         </p>
       </header>
       <Card className="flex flex-col items-center gap-4 p-5">
+        {pix.amountCents ? <p className="tnum text-lg font-bold">Primeiro mês: {formatBRL(pix.amountCents)}</p> : null}
         <img src={`data:image/png;base64,${pix.image}`} alt="QR Code do Pix" width={232} height={232} className="rounded-xl bg-white p-2" />
         <Button variant="primary" block onClick={() => void copy()}><Copy size={18} /> Copiar código Pix</Button>
         <p className="w-full break-all rounded-xl bg-raised p-3 font-mono text-[11px] text-muted select-all">{pix.payload}</p>
@@ -195,8 +198,13 @@ export default function PublicClubPage() {
             >
               <div className="flex items-baseline justify-between gap-3">
                 <span className="flex items-center gap-2 text-lg font-bold"><Crown size={18} /> {p.name}</span>
-                <span className="tnum text-xl font-extrabold">{formatBRL(p.priceCents)}<span className="text-sm font-semibold opacity-70">/mês</span></span>
+                <span className="tnum text-right text-xl font-extrabold">
+                  {formatBRL(p.priceCents)}<span className="text-sm font-semibold opacity-70">/mês</span>
+                </span>
               </div>
+              {firstMonthPrice(p) < p.priceCents && (
+                <p className="mt-1 text-sm font-bold">1º mês por {formatBRL(firstMonthPrice(p))}</p>
+              )}
               <ul className="mt-2 space-y-1 text-sm opacity-85">
                 <li>{p.visitsPerCycle === null ? 'Visitas ilimitadas' : `${p.visitsPerCycle} visitas por mês`}: {serviceNames(p.serviceIds)}</li>
                 {planDaysLabel(p) && <li>Vale de {planDaysLabel(p)}</li>}
@@ -204,6 +212,8 @@ export default function PublicClubPage() {
                   <li>{formatBps(p.serviceDiscountBps ?? 0)} de desconto em serviços avulsos{planDaysLabel(p) ? ', inclusive fora desses dias' : ''}</li>
                 )}
                 {p.productDiscountBps > 0 && <li>{formatBps(p.productDiscountBps)} de desconto em produtos</li>}
+                {p.birthdayFreeService && <li>Serviço grátis no dia do seu aniversário</li>}
+                {p.referralFreeService && <li>Serviço grátis para cada amigo novo que você indicar</li>}
                 {p.benefits.map((b) => <li key={b}>{b}</li>)}
               </ul>
             </button>
@@ -258,7 +268,7 @@ export default function PublicClubPage() {
       <div className="pb-safe fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur">
         <div className="mx-auto max-w-lg">
           <Button variant="primary" block disabled={!plan || busy || !name || !phone || !email || !birthDate || (method === 'pix' && cpf.replace(/\D/g, '').length !== 11)} onClick={() => void subscribe()}>
-            {busy ? (method === 'pix' ? 'Gerando o Pix…' : 'Abrindo o pagamento…') : plan ? `Assinar por ${formatBRL(plan.priceCents)}/mês` : 'Escolha um plano'}
+            {busy ? (method === 'pix' ? 'Gerando o Pix…' : 'Abrindo o pagamento…') : plan ? (firstMonthPrice(plan) < plan.priceCents ? `Assinar · 1º mês ${formatBRL(firstMonthPrice(plan))}` : `Assinar por ${formatBRL(plan.priceCents)}/mês`) : 'Escolha um plano'}
           </Button>
         </div>
       </div>

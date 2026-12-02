@@ -1,8 +1,9 @@
-import { CalendarPlus, Check, ChevronLeft } from 'lucide-react'
+import { CalendarPlus, Check, ChevronLeft, Crown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, nowISO } from '@/data/store'
 import { durationOf, onlineSlots, priceOf, type FitIn } from '@/domain/agenda'
 import { formatBRL } from '@/domain/money'
+import { firstMonthPrice } from '@/domain/subscriptions'
 import { addDays, dateKey, dayLabel, timeOf, weekdayLabel } from '@/domain/time'
 import { emptyState, type DateKey, type DbState, type ID } from '@/domain/types'
 import { Button, Card, cx, Field, Input, toast, Toggle } from '@/ui/kit'
@@ -40,6 +41,27 @@ function downloadIcs(start: string, end: string, title: string, location: string
   URL.revokeObjectURL(url)
 }
 
+/** Chamada do clube no agendamento: só aparece quando há plano ativo, com o menor preço de entrada. */
+function ClubPromo({ db, inline = false }: { db: DbState; inline?: boolean }) {
+  const plans = db.plans.filter((p) => p.active)
+  if (plans.length === 0) return null
+  const from = Math.min(...plans.map(firstMonthPrice))
+  const promo = plans.some((p) => firstMonthPrice(p) < p.priceCents) ? ' no 1º mês' : '/mês'
+  const unlimited = plans.some((p) => p.visitsPerCycle === null)
+  return (
+    <a href="/clube" className={cx('block', inline ? '' : 'px-4 pb-3')}>
+      <Card className="flex items-center gap-3 border border-brass/40 p-3.5">
+        <Crown size={22} className="shrink-0 text-brass" />
+        <div className="min-w-0 flex-1">
+          <div className="font-bold">Clube {db.settings.shopName}</div>
+          <div className="text-[13px] text-muted">{unlimited ? 'Corte ilimitado' : 'Assinatura mensal'} a partir de {formatBRL(from)}{promo}</div>
+        </div>
+        <span className="shrink-0 text-sm font-bold text-brass">Conhecer</span>
+      </Card>
+    </a>
+  )
+}
+
 export default function PublicBookingPage() {
   const [db, setDb] = useState<DbState>(emptyState)
   const [offline, setOffline] = useState(false)
@@ -54,6 +76,7 @@ export default function PublicBookingPage() {
   const [phone, setPhone] = useState(saved?.phone ?? '')
   const [email, setEmail] = useState(saved?.email ?? '')
   const [birthDate, setBirthDate] = useState(saved?.birthDate ?? '')
+  const [referrerPhone, setReferrerPhone] = useState('')
   const [editing, setEditing] = useState(!saved)
   const [optIn, setOptIn] = useState(false)
   const [booked, setBooked] = useState<{ start: string; end: string; barberId: ID } | null>(null)
@@ -110,7 +133,7 @@ export default function PublicBookingPage() {
     try {
       const r = await api<{ start: string; end: string; barberId: ID }>('/api/public/book', {
         method: 'POST',
-        body: JSON.stringify({ name, phone, email, birthDate, serviceIds, barberId: slot.barberId, start: slot.start, marketingOptIn: optIn, coupon: coupon || null }),
+        body: JSON.stringify({ name, phone, email, birthDate, referrerPhone: referrerPhone || null, serviceIds, barberId: slot.barberId, start: slot.start, marketingOptIn: optIn, coupon: coupon || null }),
       })
       try {
         localStorage.setItem(REMEMBER, JSON.stringify({ name, phone, email, birthDate }))
@@ -148,6 +171,7 @@ export default function PublicBookingPage() {
         <p className="mx-4 mb-3 rounded-xl bg-brass/15 p-3 text-sm font-semibold text-brass">🎟️ Cupom {coupon}: o desconto é aplicado no atendimento.</p>
       )}
 
+      {step === 'services' && <ClubPromo db={db} />}
       {step === 'services' && (
         <div className="space-y-2 px-4">
           {services.map((s) => {
@@ -244,6 +268,9 @@ export default function PublicBookingPage() {
               <Field label="Nome"><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
               <Field label="Celular com DDD"><Input autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
               <Field label="E-mail" hint="Enviamos a confirmação e o lembrete por aqui."><Input autoComplete="email" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /><EmailFix email={email} onFix={setEmail} /></Field>
+              <Field label="Quem te indicou? (opcional)" hint="Celular de quem te indicou. Se for assinante do clube, ele ganha um mimo.">
+                <Input autoComplete="off" inputMode="tel" value={referrerPhone} onChange={(e) => setReferrerPhone(e.target.value)} />
+              </Field>
               <Toggle checked={optIn} onChange={setOptIn} label="Quero receber promoções" />
             </>
           ) : (
@@ -286,6 +313,7 @@ export default function PublicBookingPage() {
             >
               Agendar outro horário
             </Button>
+            <ClubPromo db={db} inline />
           </div>
         </div>
       )}

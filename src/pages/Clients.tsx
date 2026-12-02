@@ -3,6 +3,7 @@ import { WhatsAppButton } from '@/ui/whatsapp'
 import { Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { exec, nowISO, useDb } from '@/data/store'
+import { normalizePhone } from '@/domain/agenda'
 import { dueForReturn, inactiveClients, lastVisits, upsertClient } from '@/domain/clients'
 import { brDate, dateKey, dayLabel } from '@/domain/time'
 import type { Client } from '@/domain/types'
@@ -16,9 +17,12 @@ export function ClientForm({ client, onClose }: { client?: Client; onClose: () =
   const [birthDate, setBirthDate] = useState(client?.birthDate ?? '')
   const [notes, setNotes] = useState(client?.notes ?? '')
   const [optIn, setOptIn] = useState(client?.marketingOptIn ?? false)
+  const [referrerPhone, setReferrerPhone] = useState('')
+  const db = useDb()
+  const referrer = referrerPhone.replace(/\D/g, '').length >= 10 ? db.clients.find((c) => c.phone === normalizePhone(referrerPhone)) : undefined
   const save = () => {
     const ok = attempt(
-      () => exec(upsertClient, { id: client?.id, name, phone, email, birthDate: birthDate || null, birthday: birthDate || client?.birthDate ? undefined : client?.birthday ?? null, notes, marketingOptIn: optIn }),
+      () => exec(upsertClient, { id: client?.id, name, phone, email, birthDate: birthDate || null, birthday: birthDate || client?.birthDate ? undefined : client?.birthday ?? null, notes, marketingOptIn: optIn, referredBy: client ? undefined : referrer?.id ?? null }),
       'Cliente salvo',
     )
     if (ok) onClose()
@@ -29,6 +33,11 @@ export function ClientForm({ client, onClose }: { client?: Client; onClose: () =
       <Field label="Celular com DDD"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
       <Field label="E-mail" hint="Usado para confirmações e lembretes."><Input inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /><EmailFix email={email} onFix={setEmail} /></Field>
       <Field label="Data de nascimento" hint={!birthDate && client?.birthday && !client.birthDate ? `${client.birthday.slice(3)}/${client.birthday.slice(0, 2)} (sem ano)` : undefined}><Input type="date" autoComplete="bday" min="1900-01-01" max={dateKey(nowISO())} value={birthDate} onChange={(e) => setBirthDate(e.target.value)} /></Field>
+      {!client && (
+        <Field label="Indicado por (opcional)" hint={referrer ? `Indicado por ${referrer.name}` : referrerPhone ? 'Nenhum cliente com esse celular.' : 'Celular do cliente que indicou.'}>
+          <Input inputMode="tel" value={referrerPhone} onChange={(e) => setReferrerPhone(e.target.value)} />
+        </Field>
+      )}
       <Field label="Observações"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Preferências do corte, alergias..." /></Field>
       <Toggle checked={optIn} onChange={setOptIn} label="Aceita receber promoções" hint="Exigido pela LGPD para campanhas." />
     </Sheet>

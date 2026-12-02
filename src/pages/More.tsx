@@ -4,6 +4,8 @@ import { QrSheet } from '@/ui/qr'
 import { Link } from 'react-router-dom'
 import { useActor, useDb } from '@/data/store'
 import { Button, Card, PageHeader, Section, toast } from '@/ui/kit'
+import { formatBRL } from '@/domain/money'
+import { firstMonthPrice } from '@/domain/subscriptions'
 
 const bookingInvite = (shop: string, link: string) =>
   `Fala! Agora ficou fácil cuidar do visual na ${shop} ✂️\n\nAgende seu horário direto pelo celular, em menos de 1 minuto:\n👉 ${link}\n\nEscolha o serviço, o barbeiro e o melhor horário. Funciona 24 horas!`
@@ -25,6 +27,9 @@ export default function MorePage() {
   const actor = useActor()
   const invite = bookingInvite(db.settings.shopName, `${location.origin}/agendar`)
   const [qr, setQr] = useState<'agendar' | 'clube' | null>(null)
+  const activePlans = db.plans.filter((p) => p.active)
+  const clubFrom = activePlans.length ? Math.min(...activePlans.map(firstMonthPrice)) : null
+  const clubPromo = activePlans.some((p) => firstMonthPrice(p) < p.priceCents)
   return (
     <>
       <PageHeader title="Mais" sub={db.settings.shopName} />
@@ -63,6 +68,7 @@ export default function MorePage() {
           text={`${location.origin}/${qr}`}
           title={qr === 'agendar' ? 'Agende seu horário' : 'Clube de assinatura'}
           caption={qr === 'agendar' ? 'Escolha o serviço e o horário pelo celular' : 'Visual em dia com mensalidade fixa'}
+          extra={qr === 'agendar' && clubFrom !== null ? `Clube a partir de ${formatBRL(clubFrom)}${clubPromo ? ' no 1º mês' : '/mês'}` : undefined}
           onClose={() => setQr(null)}
         />
       )}

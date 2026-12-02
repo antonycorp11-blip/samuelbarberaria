@@ -14,6 +14,10 @@ export const upsertPlan: Command<Omit<Plan, 'id' | 'active'> & { id?: ID; active
   if (i.visitsPerCycle !== null && i.visitsPerCycle <= 0) fail('bad_visits', 'Número de visitas inválido.')
   const days = i.allowedDays ?? []
   if (days.some((x) => !Number.isInteger(x) || x < 0 || x > 6) || new Set(days).size !== days.length) fail('bad_days', 'Dias do plano inválidos.')
+  const first = i.firstMonthPriceCents ?? null
+  if (first !== null && (!Number.isInteger(first) || first <= 0 || first > i.priceCents)) {
+    fail('bad_first_month', 'O preço do 1º mês deve ser maior que zero e até o preço normal.')
+  }
   const discount = i.serviceDiscountBps ?? 0
   if (!Number.isInteger(discount) || discount < 0 || discount > 10000) fail('bad_discount', 'Desconto em serviços inválido.')
   const current = i.id ? must(d.plans.find((p) => p.id === i.id), 'Plano') : null
@@ -24,6 +28,11 @@ export const upsertPlan: Command<Omit<Plan, 'id' | 'active'> & { id?: ID; active
   const id = ctx.id()
   d.plans.push({ ...i, id, active: true })
   return id
+}
+
+/** Primeira mensalidade das assinaturas online. */
+export function firstMonthPrice(plan: Plan): Cents {
+  return plan.firstMonthPriceCents && plan.firstMonthPriceCents < plan.priceCents ? plan.firstMonthPriceCents : plan.priceCents
 }
 
 /** O plano vale nesse dia? Sem dias marcados, vale a semana toda. */

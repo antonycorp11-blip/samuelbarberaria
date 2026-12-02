@@ -85,6 +85,10 @@ export interface Client {
   birthday: string | null
   /** AAAA-MM-DD, quando o ano foi informado. */
   birthDate?: string | null
+  /** Cliente que indicou este. */
+  referredBy?: ID | null
+  /** O crédito da indicação já foi dado a quem indicou. */
+  referralCredited?: boolean
   notes: string
   marketingOptIn: boolean
   stamps: number
@@ -173,7 +177,8 @@ export interface SaleItem {
   netCents: Cents
   unitCostCents: Cents
   barberId: ID
-  coverage: 'subscription' | 'reward' | null
+  /** gift = brinde de aniversário do clube: a casa paga, como na recompensa. */
+  coverage: 'subscription' | 'reward' | 'gift' | null
 }
 
 export interface SalePayment {
@@ -194,6 +199,8 @@ export interface Sale {
   couponId: ID | null
   subscriptionId: ID | null
   usedReward: boolean
+  /** Usou o brinde de aniversário do clube. */
+  usedBirthdayGift?: boolean
   stampAwarded: boolean
   rewardEarned: boolean
   payments: SalePayment[]
@@ -269,6 +276,12 @@ export interface Plan {
   serviceDiscountBps?: Bps
   /** Dias da semana em que o plano vale (0 = domingo). Vazio ou sem valor = todos os dias. */
   allowedDays?: number[]
+  /** Preço da primeira mensalidade nas assinaturas online. Sem valor, igual ao preço normal. */
+  firstMonthPriceCents?: Cents | null
+  /** Assinante ganha um serviço grátis no dia do aniversário (uma vez por ano). */
+  birthdayFreeService?: boolean
+  /** Assinante ganha um serviço grátis por cliente novo que indicar. */
+  referralFreeService?: boolean
   benefits: string[]
   active: boolean
 }
@@ -287,6 +300,8 @@ export interface Subscription {
   cancelledAt: ISO | null
   /** Cobrança automática pelo Asaas, no cartão (checkout) ou no Pix (assinatura criada antes do pagamento). */
   gateway?: SubscriptionGateway
+  /** Ano em que o brinde de aniversário já foi usado. */
+  birthdayGiftYear?: number | null
 }
 
 export interface SubscriptionGateway {

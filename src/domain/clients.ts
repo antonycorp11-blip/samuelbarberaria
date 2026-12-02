@@ -19,7 +19,7 @@ export function ageOn(birthDate: string, today: DateKey): number {
 }
 
 export const upsertClient: Command<
-  { id?: ID; name: string; phone: string; email: string; birthDate?: string | null; birthday?: string | null; notes: string; marketingOptIn: boolean },
+  { id?: ID; name: string; phone: string; email: string; birthDate?: string | null; birthday?: string | null; notes: string; marketingOptIn: boolean; referredBy?: ID | null },
   ID
 > = (d, i, ctx) => {
   const s = base(d)
@@ -41,7 +41,9 @@ export const upsertClient: Command<
     return i.id
   }
   const id = ctx.id()
-  const client = { ...data, id, stamps: 0, rewards: 0, createdAt: ctx.now }
+  // Indicação só vale no cadastro de um cliente novo e precisa apontar para outro cliente que existe.
+  const referredBy = i.referredBy && s.clients.some((c) => c.id === i.referredBy) ? i.referredBy : null
+  const client = { ...data, id, referredBy, stamps: 0, rewards: 0, createdAt: ctx.now }
   d.clients.push(client)
   enqueue(d, ctx, welcomeMessage(client))
   audit(d, ctx, 'cliente.criar', id)
