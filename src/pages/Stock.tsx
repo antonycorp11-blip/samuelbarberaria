@@ -2,7 +2,7 @@ import { Plus, ScanLine } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, exec, nowISO, useDb } from '@/data/store'
 import { METHOD_LABEL } from '@/domain/finance'
-import { formatBRL } from '@/domain/money'
+import { formatBps, formatBRL } from '@/domain/money'
 import { brandMatches, isLowStock, linkBarcode, productByBarcode, productCodes, sameBarcode, stockAdjust, stockIn, stockOut, stockTurnover, upsertProduct, validGtin } from '@/domain/stock'
 import { dateKey, dayLabel } from '@/domain/time'
 import type { ID, PaymentMethod, Product } from '@/domain/types'
@@ -42,6 +42,11 @@ function ProductForm({ form, onClose, onCreated }: { form: FormState; onClose: (
   const [price, setPrice] = useState(form.price ?? product?.salePriceCents ?? 0)
   const [minQty, setMinQty] = useState(String(form.minQty ?? product?.minQty ?? 3))
   const [active, setActive] = useState(product?.active ?? true)
+  const [commissionMode, setCommissionMode] = useState<'barber' | 'percent' | 'fixed'>(
+    product?.commissionCents != null ? 'fixed' : product?.commissionBps != null ? 'percent' : 'barber',
+  )
+  const [percent, setPercent] = useState(product?.commissionBps != null ? String(product.commissionBps / 100).replace('.', ',') : '')
+  const [fixedCents, setFixedCents] = useState(product?.commissionCents ?? 0)
   const [scanning, setScanning] = useState(false)
   const [lookupMessage, setLookupMessage] = useState('')
   const addCode = async (raw: string) => {
@@ -68,7 +73,10 @@ function ProductForm({ form, onClose, onCreated }: { form: FormState; onClose: (
   }
   const save = () => {
     let id: ID | null = null
-    const ok = attempt(() => { id = exec(upsertProduct, { id: product?.id, name, barcodes: codes, salePriceCents: price, minQty: Number(minQty) || 0, active }) }, 'Produto salvo')
+    const ok = attempt(() => { id = exec(upsertProduct, { id: product?.id, name, barcodes: codes, salePriceCents: price, minQty: Number(minQty) || 0, active,
+      commissionBps: commissionMode === 'percent' ? Math.round((Number(percent.replace(',', '.')) || 0) * 100) : null,
+      commissionCents: commissionMode === 'fixed' ? fixedCents : null,
+    }) }, 'Produto salvo')
     if (!ok) return
     onClose()
     // Produto novo nasce com estoque zero: já abre a entrada para lançar quantidade e custo.
@@ -94,6 +102,13 @@ function ProductForm({ form, onClose, onCreated }: { form: FormState; onClose: (
       {form.similarName && name !== form.similarName && <button type="button" className="text-sm font-bold text-brass" onClick={() => setName(form.similarName!)}>Usar o nome do parecido</button>}
       <p className="text-sm text-muted">O código só traz o nome. O preço vai aqui; quantidade e custo entram na entrada de estoque, logo depois de salvar.</p>
       <Field label="Preço de venda"><MoneyInput value={price} onChange={setPrice} /></Field>
+      <Field label="Comissão do barbeiro" hint={commissionMode === 'barber' ? 'Usa a porcentagem de produtos do cadastro de cada barbeiro.' : undefined}>
+        <Segmented value={commissionMode} onChange={setCommissionMode} options={[
+          { value: 'barber', label: 'Padrão' }, { value: 'percent', label: '%' }, { value: 'fixed', label: 'Valor fixo' },
+        ]} />
+      </Field>
+      {commissionMode === 'percent' && <Field label="Porcentagem sobre o valor vendido"><Input inputMode="decimal" placeholder="Ex.: 10" value={percent} onChange={(e) => setPercent(e.target.value)} /></Field>}
+      {commissionMode === 'fixed' && <Field label="Valor por unidade vendida"><MoneyInput value={fixedCents} onChange={setFixedCents} /></Field>}
       <Field label="Avisar quando chegar em"><Input inputMode="numeric" value={minQty} onChange={(e) => setMinQty(e.target.value)} /></Field>
       {product && <Toggle checked={active} onChange={setActive} label="Ativo" />}
     </Sheet>
@@ -263,7 +278,7 @@ export default function StockPage() {
               <Row
                 key={p.id}
                 title={p.name}
-                sub={`${soldQty} vendidos${coverDays !== null ? ` · dura ~${coverDays} dias` : ' · sem giro'}`}
+                sub={`${soldQty} vendidos${coverDays !== null ? ` · dura ~${coverDays} dias` : ' · sem giro'}${p.commissionCents != null ? ` · comissão ${formatBRL(p.commissionCents)}` : p.commissionBps != null ? ` · comissão ${formatBps(p.commissionBps)}` : ''}`}
                 right={isLowStock(p) ? <Badge tone="warn">{p.qty} restam</Badge> : `${p.qty} un`}
                 onClick={() => { setFocusQuantity(false); setOpenId(p.id) }}
               />

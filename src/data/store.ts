@@ -1,4 +1,5 @@
 import { del, get, set } from 'idb-keyval'
+import { markTeamDevice } from '@/integrations/clientAccount'
 import { useSyncExternalStore } from 'react'
 import { commandName } from '@/domain/commands'
 import { run, type Command, type Ctx } from '@/domain/engine'
@@ -155,6 +156,7 @@ export const useActor = (): Actor => useSyncExternalStore(subscribe, () => sessi
 
 export async function signIn(next: Session) {
   session = next
+  markTeamDevice()
   localStorage.setItem(SESSION, JSON.stringify(next))
   confirmed = state = emptyState()
   version = 0

@@ -147,6 +147,10 @@ export interface Product {
   qty: number
   minQty: number
   active: boolean
+  /** Comissão do barbeiro por vender este produto: porcentagem do valor vendido. Sem valor, vale a do barbeiro. */
+  commissionBps?: Bps | null
+  /** Ou um valor fixo por unidade vendida. */
+  commissionCents?: Cents | null
 }
 
 export type StockMovementType = 'in' | 'out' | 'sale' | 'refund' | 'adjust'

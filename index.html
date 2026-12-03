@@ -25,6 +25,20 @@
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
+    <script>
+      // App do cliente: quem salva na tela inicial a partir do agendamento, do clube ou da conta
+      // instala o app do cliente (abre em /cliente), e não o da equipe.
+      if (/^\/(agendar|clube|cliente)(\/|$)/.test(location.pathname)) {
+        var m = document.querySelector('link[rel="manifest"]')
+        if (m) m.setAttribute('href', '/cliente.webmanifest')
+        else {
+          m = document.createElement('link')
+          m.rel = 'manifest'
+          m.href = '/cliente.webmanifest'
+          document.head.appendChild(m)
+        }
+      }
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

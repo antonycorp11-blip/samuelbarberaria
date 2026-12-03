@@ -2,6 +2,7 @@
 import { buildStarter } from '../src/data/starter'
 import { bookOnline, cancelAppointment, OCCUPYING } from '../src/domain/agenda'
 import { runAutomations } from '../src/domain/automations'
+import { clientAreaView, findClientForLogin } from '../src/domain/clientArea'
 import { COMMANDS } from '../src/domain/commands'
 import { upsertBarber } from '../src/domain/team'
 import { SYSTEM_ACTOR, type Ctx } from '../src/domain/engine'
@@ -236,6 +237,7 @@ const LIMITED: Record<string, 'public' | 'auth'> = {
   '/api/public/book': 'public',
   '/api/public/club/subscribe': 'public',
   '/api/public/appointment/cancel': 'public',
+  '/api/public/client/login': 'auth',
   '/api/auth/login': 'auth',
   '/api/auth/setup': 'auth',
   '/api/auth/reset': 'auth',
@@ -277,7 +279,37 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
       referrerPhone: typeof b.referrerPhone === 'string' ? b.referrerPhone.slice(0, 30) : null,
     }, ctxFactory(PUBLIC_ACTOR))
     deps.later(deliver(deps))
-    return json({ start: appt.start, end: appt.end, barberId: appt.barberId })
+    // O celular fica conectado à conta do cliente quando o e-mail confere com o cadastro (ou o cadastro é novo).
+    const { state } = await store.current()
+    const client = state.clients.find((c) => c.id === appt.clientId)
+    const account = client && client.email === b.email.trim().toLowerCase()
+      ? { id: client.id, t: await signedToken('cliente', client.id, env), name: client.name }
+      : null
+    return json({ start: appt.start, end: appt.end, barberId: appt.barberId, account })
+  }
+
+  if (path === '/api/public/client/login' && req.method === 'POST') {
+    const b = (await req.json().catch(() => null)) as { phone?: unknown; birthDate?: unknown } | null
+    if (typeof b?.phone !== 'string' || typeof b.birthDate !== 'string' || b.phone.length > 30 || b.birthDate.length > 10) {
+      return fail('Dados inválidos.', 400)
+    }
+    const { state } = await store.current()
+    const id = findClientForLogin(state, b.phone, b.birthDate)
+    if (!id) return fail('Não achamos um cadastro com esse celular e data de nascimento. Primeira vez? Agende um horário.', 404)
+    const client = state.clients.find((c) => c.id === id)
+    return json({ id, t: await signedToken('cliente', id, env), name: client?.name ?? '' })
+  }
+
+  if (path === '/api/public/client/me' && req.method === 'GET') {
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id') ?? ''
+    if (!(await validCancelToken(id, url.searchParams.get('t'), env, 'cliente'))) return fail('Entre de novo.', 403)
+    const { state } = await store.current()
+    const view = clientAreaView(state, id, new Date().toISOString())
+    if (!view) return fail('Entre de novo.', 403)
+    // Cada horário futuro leva o próprio link de cancelamento, o mesmo do e-mail.
+    const upcoming = await Promise.all(view.upcoming.map(async (a) => ({ ...a, cancelT: await cancelToken(a.id, env) })))
+    return json({ ...view, upcoming })
   }
 
   if (path === '/api/public/appointment' && req.method === 'GET') {

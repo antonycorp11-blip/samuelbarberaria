@@ -278,11 +278,15 @@ export const checkout: Command<CheckoutInput, Sale> = (d, i, ctx) => {
     const worker = must(s.barbers.find((b) => b.id === it.barberId), 'Profissional')
     // Na recompensa de fidelidade quem paga é a casa: o barbeiro recebe sobre o preço cheio.
     const baseCents = it.coverage === 'reward' || it.coverage === 'gift' ? it.grossCents : it.netCents
-    const bps = it.kind === 'service' ? worker.serviceBps : worker.productBps
-    if (baseCents > 0 && bps > 0) {
+    // Produto pode ter comissão própria: porcentagem ou valor fixo por unidade (nunca mais que o vendido).
+    const product = it.kind === 'product' ? d.products.find((x) => x.id === it.refId) : undefined
+    const fixed = product?.commissionCents ?? null
+    const bps = it.kind === 'service' ? worker.serviceBps : fixed !== null ? 0 : product?.commissionBps ?? worker.productBps
+    const amountCents = fixed !== null ? Math.min(fixed * it.qty, baseCents) : applyBps(baseCents, bps)
+    if (baseCents > 0 && amountCents > 0) {
       d.commissions.push({
         id: ctx.id(), barberId: worker.id, saleId, chargeId: null, kind: it.kind, baseCents, bps,
-        amountCents: applyBps(baseCents, bps), status: 'pending', payoutId: null, at: ctx.now,
+        amountCents, status: 'pending', payoutId: null, at: ctx.now,
       })
     }
     if (it.kind === 'product') {

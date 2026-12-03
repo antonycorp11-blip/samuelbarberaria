@@ -1,7 +1,7 @@
 import { audit, must, requireOwner, type Command } from './engine'
 import { fail } from './errors'
 import { addDays, dateKey } from './time'
-import type { Cents, DateKey, DbState, ID, PaymentMethod, Product } from './types'
+import type { Bps, Cents, DateKey, DbState, ID, PaymentMethod, Product } from './types'
 
 export function validGtin(value: string): boolean {
   if (!/^\d{8,14}$/.test(value)) return false
@@ -51,12 +51,20 @@ export function weightedAverage(qty: number, avg: Cents, addQty: number, addCost
 }
 
 export const upsertProduct: Command<
-  { id?: ID; name: string; salePriceCents: Cents; minQty: number; active?: boolean; barcode?: string | null; barcodes?: string[] },
+  {
+    id?: ID; name: string; salePriceCents: Cents; minQty: number; active?: boolean; barcode?: string | null; barcodes?: string[]
+    commissionBps?: Bps | null; commissionCents?: Cents | null
+  },
   ID
 > = (d, i, ctx) => {
   requireOwner(ctx)
   if (!i.name.trim()) fail('bad_name', 'Informe o nome do produto.')
   if (i.salePriceCents < 0 || i.minQty < 0) fail('bad_value', 'Valores não podem ser negativos.')
+  const bps = i.commissionBps ?? null
+  const fixed = i.commissionCents ?? null
+  if (bps !== null && (!Number.isInteger(bps) || bps < 0 || bps > 10000)) fail('bad_commission', 'A comissão deve ficar entre 0% e 100%.')
+  if (fixed !== null && (!Number.isInteger(fixed) || fixed < 0)) fail('bad_commission', 'A comissão não pode ser negativa.')
+  if (bps !== null && fixed !== null) fail('bad_commission', 'Escolha porcentagem ou valor fixo, não os dois.')
   const current = i.id ? must(d.products.find((p) => p.id === i.id), 'Produto') : null
   const codes = uniqueCodes((i.barcodes ?? (i.barcode !== undefined ? (i.barcode ? [i.barcode] : []) : current ? productCodes(current) : []))
     .map(normalizeBarcode))
@@ -68,11 +76,16 @@ export const upsertProduct: Command<
     current.barcodes = codes
     current.barcode = codes[0] ?? null
     current.active = i.active ?? current.active
+    if (i.commissionBps !== undefined || i.commissionCents !== undefined) {
+      current.commissionBps = bps
+      current.commissionCents = fixed
+    }
     return current.id
   }
   const id = ctx.id()
   d.products.push({
     id, name: i.name.trim(), barcodes: codes, barcode: codes[0] ?? null, salePriceCents: i.salePriceCents, minQty: i.minQty, avgCostCents: 0, qty: 0, active: true,
+    commissionBps: bps, commissionCents: fixed,
   })
   return id
 }

@@ -8,6 +8,7 @@ import { addDays, dateKey, dayLabel, timeOf, weekdayLabel } from '@/domain/time'
 import { emptyState, type DateKey, type DbState, type ID } from '@/domain/types'
 import { Button, Card, cx, Field, Input, toast, Toggle } from '@/ui/kit'
 import { EmailFix } from '@/ui/emailFix'
+import { clientAccount, saveClientAccount, useClientManifest, type ClientAccount } from '@/integrations/clientAccount'
 
 type Step = 'services' | 'barber' | 'time' | 'details' | 'done'
 
@@ -63,6 +64,7 @@ function ClubPromo({ db, inline = false }: { db: DbState; inline?: boolean }) {
 }
 
 export default function PublicBookingPage() {
+  useClientManifest()
   const [db, setDb] = useState<DbState>(emptyState)
   const [offline, setOffline] = useState(false)
   const today = dateKey(nowISO())
@@ -81,6 +83,7 @@ export default function PublicBookingPage() {
   const [optIn, setOptIn] = useState(false)
   const [booked, setBooked] = useState<{ start: string; end: string; barberId: ID } | null>(null)
   const [busy, setBusy] = useState(false)
+  const hasAccount = useMemo(() => !!clientAccount(), [])
   const coupon = useMemo(() => new URLSearchParams(location.search).get('cupom')?.toUpperCase() ?? '', [])
 
   useEffect(() => {
@@ -131,7 +134,7 @@ export default function PublicBookingPage() {
     if (!slot) return
     setBusy(true)
     try {
-      const r = await api<{ start: string; end: string; barberId: ID }>('/api/public/book', {
+      const r = await api<{ start: string; end: string; barberId: ID; account?: ClientAccount | null }>('/api/public/book', {
         method: 'POST',
         body: JSON.stringify({ name, phone, email, birthDate, referrerPhone: referrerPhone || null, serviceIds, barberId: slot.barberId, start: slot.start, marketingOptIn: optIn, coupon: coupon || null }),
       })
@@ -140,6 +143,8 @@ export default function PublicBookingPage() {
       } catch {
         // Sem armazenamento: na próxima vez a pessoa digita de novo.
       }
+      // O celular passa a abrir direto na conta do cliente (área "Minha conta").
+      if (r.account) saveClientAccount(r.account)
       setBooked(r)
       setEditing(false)
       setStep('done')
@@ -159,7 +164,8 @@ export default function PublicBookingPage() {
         )}
         <div className="mb-2 flex items-center gap-3">
           <img src="/logo.webp" alt="" width={52} height={52} className="rounded-xl" />
-          <p className="text-sm font-semibold text-brass">{db.settings.shopName}</p>
+          <p className="min-w-0 flex-1 text-sm font-semibold text-brass">{db.settings.shopName}</p>
+          {(hasAccount || step === 'done') && <a href="/cliente" className="min-h-10 shrink-0 rounded-xl bg-surface px-3 py-2.5 text-sm font-bold">Minha conta</a>}
         </div>
         <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight">
           {{ services: 'O que vamos fazer?', barber: 'Com quem?', time: 'Quando?', details: 'Seus dados', done: 'Tudo certo!' }[step]}

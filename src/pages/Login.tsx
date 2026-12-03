@@ -59,6 +59,9 @@ export default function LoginPage() {
         </button>
       )}
       {forgot && <p className="mt-1 text-center text-xs text-muted">Barbeiro: peça ao dono para criar uma nova senha na tela Equipe.</p>}
+      {needsSetup === false && !forgot && (
+        <a href="/cliente" className="mt-6 min-h-10 text-center text-sm font-bold text-brass">Sou cliente: agendar ou ver minha conta</a>
+      )}
     </div>
   )
 }

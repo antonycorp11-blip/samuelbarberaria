@@ -2,10 +2,12 @@ import { CalendarDays, Home, Plus, Users, LayoutGrid } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useActor, useReady, useSession } from '@/data/store'
+import { isTeamDevice, markTeamDevice } from '@/integrations/clientAccount'
 import { linkTeamDevice } from '@/integrations/push'
 import AgendaPage from '@/pages/Agenda'
 import ClientDetailPage from '@/pages/ClientDetail'
 import ClientsPage from '@/pages/Clients'
+import ClientHomePage from '@/pages/ClientHome'
 import ClubPage from '@/pages/Club'
 import FeesPage from '@/pages/Fees'
 import ServiceQrPage from '@/pages/ServiceQr'
@@ -41,7 +43,10 @@ function Tab({ to, label, icon: Icon, end }: { to: string; label: string; icon: 
 }
 
 function Shell() {
-  useEffect(() => void linkTeamDevice().catch(() => {}), [])
+  useEffect(() => {
+    markTeamDevice()
+    void linkTeamDevice().catch(() => {})
+  }, [])
   const [panel, setPanel] = useState<'menu' | 'booking' | 'fitin' | 'sale' | 'block' | null>(null)
   const location = useLocation()
   return (
@@ -78,10 +83,16 @@ function OwnerOnly({ children }: { children: ReactNode }) {
   return useActor().role === 'owner' ? children : <Navigate to="/" replace />
 }
 
+/** Entrada da equipe por link direto: quem já está logado vai para o início. */
+function TeamLogin() {
+  return useSession() ? <Navigate to="/" replace /> : <LoginPage />
+}
+
 function Private() {
   const session = useSession()
   const ready = useReady()
-  if (!session) return <LoginPage />
+  // Sem login: só o celular da equipe vê a tela de entrar. Cliente (ou app salvo pelo link) vai para a área do cliente.
+  if (!session) return isTeamDevice() ? <LoginPage /> : <Navigate to="/cliente" replace />
   if (!ready) return <div className="grid min-h-dvh place-items-center text-sm text-muted">Abrindo…</div>
   return <Shell />
 }
@@ -93,6 +104,8 @@ export default function App() {
         <Route path="/agendar" element={<PublicBookingPage />} />
         <Route path="/agendar/cancelar" element={<PublicCancelPage />} />
         <Route path="/clube/*" element={<PublicClubPage />} />
+        <Route path="/cliente" element={<ClientHomePage />} />
+        <Route path="/entrar" element={<TeamLogin />} />
         <Route element={<Private />}>
           <Route index element={<HomePage />} />
           <Route path="agenda" element={<AgendaPage />} />

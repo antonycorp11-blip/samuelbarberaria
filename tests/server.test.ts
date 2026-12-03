@@ -351,6 +351,44 @@ describe('servidor como autoridade', () => {
     expect(st.clients.find((c) => c.name === 'Indicado')!.referredBy).toBe(indicador.id)
   })
 
+  it('área do cliente: conta lembrada após agendar, login por celular e nascimento, só os próprios dados', async () => {
+    const pub = (await s.call('/api/public/state')).data as DbState
+    const slot = nextOpenSlot(pub)
+    const base = { serviceIds: [pub.services[0]!.id], barberId: slot.barberId, start: slot.start }
+    const r = await s.call('/api/public/book', { body: { ...base, name: 'Carlos Cliente', phone: '11977771111', email: 'Carlos@Teste.com', birthDate: '1992-05-10' } })
+    expect(r.status).toBe(200)
+    const account = r.data.account as { id: string; t: string; name: string }
+    expect(account.name).toBe('Carlos Cliente')
+    const me = await s.call(`/api/public/client/me?id=${account.id}&t=${account.t}`)
+    expect(me.status).toBe(200)
+    expect(me.data.name).toBe('Carlos Cliente')
+    expect(me.data.upcoming).toHaveLength(1)
+    expect(me.data.upcoming[0].cancelT).toMatch(/^[0-9a-f]{32}$/)
+    // O link de cancelamento da área funciona como o do e-mail.
+    expect((await s.call('/api/public/appointment/cancel', { body: { id: me.data.upcoming[0].id, t: me.data.upcoming[0].cancelT } })).status).toBe(200)
+    expect((await s.call(`/api/public/client/me?id=${account.id}&t=${account.t}`)).data.upcoming).toHaveLength(0)
+    // Token de outro cliente ou inventado não abre nada.
+    expect((await s.call(`/api/public/client/me?id=${account.id}&t=${'0'.repeat(32)}`)).status).toBe(403)
+    // Login em outro celular: precisa do celular e da data certa.
+    expect((await s.call('/api/public/client/login', { body: { phone: '(11) 97777-1111', birthDate: '1992-05-11' } })).status).toBe(404)
+    const login = await s.call('/api/public/client/login', { body: { phone: '+55 (11) 97777-1111', birthDate: '1992-05-10' } })
+    expect(login.status).toBe(200)
+    expect(login.data).toMatchObject({ id: account.id, t: account.t })
+    expect((await s.call('/api/public/client/login', { body: { phone: 1 } })).status).toBe(400)
+  })
+
+  it('quem agenda com o celular de outro cliente e e-mail diferente não entra na conta dele', async () => {
+    const pub = (await s.call('/api/public/state')).data as DbState
+    const slot = nextOpenSlot(pub)
+    const base = { serviceIds: [pub.services[0]!.id], barberId: slot.barberId, start: slot.start, birthDate: '1990-03-15' }
+    await s.call('/api/public/book', { body: { ...base, name: 'Dono', phone: '11977772222', email: 'dono@cliente.com' } })
+    const pub2 = (await s.call('/api/public/state')).data as DbState
+    const slot2 = nextOpenSlot(pub2)
+    const other = await s.call('/api/public/book', { body: { ...base, barberId: slot2.barberId, start: slot2.start, name: 'Outro', phone: '11977772222', email: 'outro@cliente.com' } })
+    expect(other.status).toBe(200)
+    expect(other.data.account).toBeNull()
+  })
+
   it('agendamento público exige data de nascimento válida', async () => {
     const pub = (await s.call('/api/public/state')).data as DbState
     const slot = nextOpenSlot(pub)
