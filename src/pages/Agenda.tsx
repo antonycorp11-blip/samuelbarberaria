@@ -76,7 +76,9 @@ function DayGrid({ date, barberIds, onOpen, onEmpty, onBlock }: {
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect()
                   const minute = open + (e.clientY - rect.top) / PX
-                  onEmpty(b.id, timeFromMinutes(Math.max(open, Math.floor(minute / 15) * 15)))
+                  const slotOpen = win?.open ?? open
+                  const step = db.settings.slotMinutes
+                  onEmpty(b.id, timeFromMinutes(Math.max(slotOpen, slotOpen + Math.floor((minute - slotOpen) / step) * step)))
                 }}
               >
                 {!win && <div className="hatch absolute inset-0 rounded-lg" />}

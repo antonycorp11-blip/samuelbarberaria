@@ -28,27 +28,36 @@ describe('agendamento', () => {
     expect(assertInvariants(w.state)).toEqual([])
   })
 
-  it('registro retroativo: só hoje, aparece na agenda e não manda "horário confirmado"', () => {
+  it('registra horários passados de hoje e ontem sem enfileirar confirmação', () => {
     const { w, ana, cut, joao } = setup()
-    // Relógio do teste: segunda 02/03 às 09:00. Avança para 15:00 e lança quem veio às 10:00.
-    w.now = toISO('2026-03-02', '15:00')
-    const today = (t: string) => toISO('2026-03-02', t)
-    expect(() => w.do(createAppointment, { clientId: joao, barberId: ana, serviceIds: [cut], start: today('10:00') })).toThrow(/passado/)
+    w.now = toISO('2026-03-03', '15:00')
+    const today = (t: string) => toISO('2026-03-03', t)
+    const yesterday = (t: string) => toISO('2026-03-02', t)
     const before = w.state.messages.length
-    const appt = w.do(createAppointment, { clientId: joao, barberId: ana, serviceIds: [cut], start: today('10:00'), retro: true })
-    expect(appt).toMatchObject({ status: 'scheduled', start: today('10:00') })
+    const todayAppt = w.do(createAppointment, { clientId: joao, barberId: ana, serviceIds: [cut], start: today('10:00') })
+    const yesterdayAppt = w.do(createAppointment, { clientId: joao, barberId: ana, serviceIds: [cut], start: yesterday('10:00') })
+    expect(todayAppt).toMatchObject({ status: 'scheduled', start: today('10:00') })
+    expect(yesterdayAppt).toMatchObject({ status: 'scheduled', start: yesterday('10:00') })
+    expect(w.state.appointments).toEqual(expect.arrayContaining([todayAppt, yesterdayAppt]))
     expect(w.state.messages.length).toBe(before)
-    // Ontem continua bloqueado, mesmo no modo retroativo.
-    expect(() => w.do(createAppointment, { clientId: joao, barberId: ana, serviceIds: [cut], start: toISO('2026-03-01', '10:00'), retro: true })).toThrow(/passado/)
-    // O link do cliente nunca oferece horário que já passou.
-    expect(availableSlots(w.state, ana, '2026-03-02', 30, w.now).every((x) => x >= w.now)).toBe(true)
-    expect(availableSlots(w.state, ana, '2026-03-02', 30, toISO('2026-03-02', '00:00'))).toContain(today('09:00'))
+    expect(availableSlots(w.state, ana, '2026-03-03', 30, today('00:00'))).toContain(today('09:00'))
+    expect(availableSlots(w.state, ana, '2026-03-02', 30, yesterday('00:00'))).toContain(yesterday('09:00'))
+    // O link do cliente continua oferecendo apenas horários futuros.
+    expect(availableSlots(w.state, ana, '2026-03-03', 30, w.now).every((x) => x >= w.now)).toBe(true)
   })
 
-  it('bloqueia passado, dia fechado, fora do horário e serviço que passa do fechamento', () => {
+  it('a grade inclui o horário corrente arredondado para baixo', () => {
+    const { w, ana } = setup()
+    w.now = toISO('2026-03-02', '10:07')
+    const slots = availableSlots(w.state, ana, '2026-03-02', 30, toISO('2026-03-02', '00:00'))
+    expect(slots.filter((s) => s < w.now)).toContain(toISO('2026-03-02', '10:00'))
+    expect(slots).toContain(toISO('2026-03-02', '09:45'))
+  })
+
+  it('bloqueia dia fechado, fora do horário e serviço que passa do fechamento', () => {
     const { w, ana, cut, joao } = setup()
     const base = { clientId: joao, barberId: ana, serviceIds: [cut] }
-    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-01', '10:00') })).toThrow(/passado/)
+    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-01', '10:00') })).toThrow(/não atende/)
     expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-08', '10:00') })).toThrow(/não atende/)
     expect(() => w.do(createAppointment, { ...base, start: at('08:00') })).toThrow(/Fora do horário/)
     expect(() => w.do(createAppointment, { ...base, start: at('19:45') })).toThrow(/Fora do horário/)
@@ -95,6 +104,7 @@ describe('agendamento', () => {
     w.do(createAppointment, { clientId: maria, barberId: ana, serviceIds: [cut], start: at('11:00') })
     w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: at('10:15') })
     expect(() => w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: at('10:45') })).toThrow()
+    expect(() => w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: toISO('2026-03-01', '10:00') })).toThrow(/passado/)
   })
 
   it('não permite status inválido', () => {

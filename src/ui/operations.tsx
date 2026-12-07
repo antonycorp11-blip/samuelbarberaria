@@ -119,28 +119,32 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
   )
 }
 
-function DatePicker({ value, onChange, days = 14 }: { value: DateKey; onChange: (d: DateKey) => void; days?: number }) {
+function DatePicker({ value, onChange, days = 14, allowPast = false }: { value: DateKey; onChange: (d: DateKey) => void; days?: number; allowPast?: boolean }) {
   const today = dateKey(nowISO())
-  const list = Array.from({ length: days }, (_, i) => addDays(today, i))
+  const first = allowPast ? addDays(value < today ? value : today, -3) : today
+  const list = Array.from({ length: days }, (_, i) => addDays(first, i))
   return (
-    <div className="no-bar -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5">
-      {list.map((d) => (
-        <button
-          key={d}
-          type="button"
-          aria-pressed={d === value}
-          onClick={() => onChange(d)}
-          className={cx('flex h-15 w-12 shrink-0 flex-col items-center justify-center rounded-xl', d === value ? 'bg-brass text-brass-ink' : 'bg-raised')}
-        >
-          <span className="text-[11px] font-semibold uppercase opacity-75">{weekdayLabel(d)}</span>
-          <span className="tnum text-lg leading-tight font-extrabold">{Number(d.slice(8))}</span>
-        </button>
-      ))}
+    <div className="space-y-2">
+      <div className="no-bar -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5">
+        {list.map((d) => (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={d === value}
+            onClick={() => onChange(d)}
+            className={cx('flex h-15 w-12 shrink-0 flex-col items-center justify-center rounded-xl', d === value ? 'bg-brass text-brass-ink' : 'bg-raised')}
+          >
+            <span className="text-[11px] font-semibold uppercase opacity-75">{weekdayLabel(d)}</span>
+            <span className="tnum text-lg leading-tight font-extrabold">{Number(d.slice(8))}</span>
+          </button>
+        ))}
+      </div>
+      <Input type="date" aria-label="Escolher data" value={value} min={allowPast ? undefined : today} onChange={(e) => { if (e.target.value) onChange(e.target.value) }} />
     </div>
   )
 }
 
-function SlotGrid({ slots, value, onPick }: { slots: ISO[]; value: ISO | null; onPick: (s: ISO) => void }) {
+function SlotGrid({ slots, value, onPick, now }: { slots: ISO[]; value: ISO | null; onPick: (s: ISO) => void; now: ISO }) {
   if (slots.length === 0) return <p className="rounded-xl bg-raised p-3 text-sm text-muted">Sem horário livre neste dia.</p>
   return (
     <div className="grid grid-cols-4 gap-1.5">
@@ -150,9 +154,10 @@ function SlotGrid({ slots, value, onPick }: { slots: ISO[]; value: ISO | null; o
           type="button"
           aria-pressed={s === value}
           onClick={() => onPick(s)}
-          className={cx('tnum min-h-11 rounded-lg text-sm font-bold', s === value ? 'bg-brass text-brass-ink' : 'bg-raised')}
+          className={cx('tnum min-h-11 rounded-lg text-sm font-bold', s === value ? 'bg-brass text-brass-ink' : 'bg-raised', s < now && s !== value && 'opacity-60')}
         >
-          {timeOf(s)}
+          <span className="block">{timeOf(s)}</span>
+          {s < now && <span className="block text-[10px] font-medium">já passou</span>}
         </button>
       ))}
     </div>
@@ -176,46 +181,46 @@ export function BookingSheet({ onClose, initial }: {
   const [start, setStart] = useState<ISO | null>(initial?.start ?? null)
   const [notes, setNotes] = useState('')
   const fitIn = Boolean(initial?.fitIn)
-  // Lançar na agenda quem já foi atendido hoje: mostra os horários que já passaram.
-  const [retro, setRetro] = useState(false)
-
   const duration = serviceIds.length ? durationOf(db, serviceIds) : 0
   const now = nowISO()
   const today = dateKey(now)
-  const pastToday = retro && date === today
   const slots = useMemo(
-    () => (barberId && duration ? availableSlots(db, barberId, date, duration, pastToday ? toISO(today, '00:00') : now) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [db, barberId, date, duration, pastToday],
+    () => (barberId && duration ? availableSlots(db, barberId, date, duration, toISO(date, '00:00')) : []),
+    [db, barberId, date, duration],
   )
   const fits = useMemo(
-    () => (fitIn && duration ? findFitIns(db, { durationMin: duration, from: now, limit: 6 }) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [db, fitIn, duration],
+    () => (fitIn && duration ? findFitIns(db, { durationMin: duration, from: now, barberId: actor.role === 'owner' ? null : actor.barberId, limit: 6 }) : []),
+    [db, fitIn, duration, now, actor.role, actor.barberId],
   )
+  const recentFits = useMemo(() => {
+    if (!fitIn || !duration) return []
+    return barbers.flatMap((b) => availableSlots(db, b.id, today, duration, toISO(today, '00:00'))
+      .filter((s) => s < now).map((s) => ({ barberId: b.id, start: s })))
+      .sort((a, b) => b.start.localeCompare(a.start)).slice(0, 6)
+  }, [db, fitIn, duration, today, now, barbers])
 
   const toggleService = (id: ID) => {
-    setStart(null)
     setServiceIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
   }
 
-  const canSave = clientId && barberId && serviceIds.length > 0 && start
+  const canSave = clientId && barberId && serviceIds.length > 0 && start && (fitIn
+    ? [...recentFits, ...fits].some((f) => f.barberId === barberId && f.start === start)
+    : slots.includes(start))
   const save = () =>
     attempt(() => {
       exec(createAppointment, {
         clientId: clientId as ID, barberId: barberId as ID, serviceIds, start: start as ISO, notes, fitIn, waitlistId: initial?.waitlistId,
-        retro: pastToday,
       })
       onClose()
-    }, pastToday && start && start < now ? 'Atendimento registrado' : 'Horário marcado')
+    }, start && start < now ? 'Atendimento registrado' : 'Horário marcado')
 
   return (
     <Sheet
       title={fitIn ? 'Encaixe' : 'Novo agendamento'}
       onClose={onClose}
       footer={
-        <Button variant="primary" block disabled={!canSave || (!fitIn && !!start && duration > 0 && !slots.includes(start))} onClick={save}>
-          {start ? `${pastToday && start < now ? 'Registrar' : 'Marcar'} às ${timeOf(start)}` : 'Escolha um horário'}
+        <Button variant="primary" block disabled={!canSave} onClick={save}>
+          {start ? `${start < now ? 'Registrar' : 'Marcar'} às ${timeOf(start)}` : 'Escolha um horário'}
           {serviceIds.length > 0 && ` · ${formatBRL(priceOf(db, serviceIds))}`}
         </Button>
       }
@@ -227,11 +232,11 @@ export function BookingSheet({ onClose, initial }: {
       </div>
       {fitIn ? (
         <div>
-          <span className="mb-1.5 block text-[13px] font-bold text-muted">Próximos horários livres</span>
+          <span className="mb-1.5 block text-[13px] font-bold text-muted">Horários livres para encaixe</span>
           {duration === 0 && <p className="rounded-xl bg-raised p-3 text-sm text-muted">Escolha o serviço para ver os encaixes.</p>}
-          {duration > 0 && fits.length === 0 && <p className="rounded-xl bg-raised p-3 text-sm text-muted">Nenhum horário livre nos próximos dias.</p>}
+          {duration > 0 && fits.length === 0 && recentFits.length === 0 && <p className="rounded-xl bg-raised p-3 text-sm text-muted">Nenhum horário livre nos próximos dias.</p>}
           <div className="grid grid-cols-2 gap-1.5">
-            {fits.map((f) => {
+            {[...recentFits, ...fits].map((f) => {
               const on = f.start === start && f.barberId === barberId
               return (
                 <button
@@ -239,9 +244,9 @@ export function BookingSheet({ onClose, initial }: {
                   type="button"
                   aria-pressed={on}
                   onClick={() => { setBarberId(f.barberId); setStart(f.start) }}
-                  className={cx('rounded-xl p-2.5 text-left', on ? 'bg-brass text-brass-ink' : 'bg-raised')}
+                  className={cx('rounded-xl p-2.5 text-left', on ? 'bg-brass text-brass-ink' : 'bg-raised', f.start < now && !on && 'opacity-60')}
                 >
-                  <div className="tnum font-extrabold">{timeOf(f.start)} <span className="text-xs font-semibold opacity-70">{dateKey(f.start) === dateKey(now) ? 'hoje' : dayLabel(dateKey(f.start))}</span></div>
+                  <div className="tnum font-extrabold">{timeOf(f.start)} <span className="text-xs font-semibold opacity-70">{f.start < now ? 'hoje · já passou' : dateKey(f.start) === today ? 'hoje' : dayLabel(dateKey(f.start))}</span></div>
                   <div className="text-[13px] opacity-75">{db.barbers.find((b) => b.id === f.barberId)?.name}</div>
                 </button>
               )
@@ -258,23 +263,15 @@ export function BookingSheet({ onClose, initial }: {
           )}
           <div>
             <span className="mb-1.5 block text-[13px] font-bold text-muted">Dia</span>
-            <DatePicker value={date} onChange={(d) => { setDate(d); setStart(null) }} />
+            <DatePicker value={date} allowPast onChange={(d) => { setDate(d); setStart(null) }} />
           </div>
-          {date === today && (
-            <Toggle
-              checked={retro}
-              onChange={(v) => { setRetro(v); setStart(null) }}
-              label="Já atendido hoje"
-              hint="Mostra os horários que já passaram, para lançar quem foi atendido. O cliente não recebe aviso."
-            />
-          )}
           {duration > 0 && (
             <div>
               <span className="mb-1.5 block text-[13px] font-bold text-muted">Horário ({duration} min)</span>
               {start && !slots.includes(start) && (
-                <p className="mb-2 rounded-xl bg-warn/15 p-2.5 text-sm text-warn">O horário das {timeOf(start)} não comporta {duration} min. Escolha outro abaixo.</p>
+                <p className="mb-2 rounded-xl bg-warn/15 p-2.5 text-sm text-warn">O horário das {timeOf(start)} não está livre para {duration} min. Escolha outro abaixo.</p>
               )}
-              <SlotGrid slots={slots} value={start} onPick={setStart} />
+              <SlotGrid slots={slots} value={start} onPick={setStart} now={now} />
               {slots.length === 0 && clientId && (
                 <Button
                   variant="ghost"
@@ -401,7 +398,7 @@ function RescheduleSheet({ appointment: a, onClose }: { appointment: Appointment
     >
       <Chips value={barberId} onChange={(id) => { setBarberId(id); setStart(null) }} options={barbers.map((b) => ({ value: b.id, label: b.name }))} />
       <DatePicker value={date} onChange={(d) => { setDate(d); setStart(null) }} />
-      <SlotGrid slots={slots} value={start} onPick={setStart} />
+      <SlotGrid slots={slots} value={start} onPick={setStart} now={nowISO()} />
     </Sheet>
   )
 }
