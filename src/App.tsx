@@ -7,6 +7,7 @@ import { linkTeamDevice } from '@/integrations/push'
 import AgendaPage from '@/pages/Agenda'
 import ClientDetailPage from '@/pages/ClientDetail'
 import ClientsPage from '@/pages/Clients'
+import ChangelogPage from '@/pages/Changelog'
 import ClientHomePage from '@/pages/ClientHome'
 import ClubPage from '@/pages/Club'
 import FeesPage from '@/pages/Fees'
@@ -24,7 +25,8 @@ import ReportsPage from '@/pages/Reports'
 import SettingsPage from '@/pages/Settings'
 import StockPage from '@/pages/Stock'
 import TeamPage from '@/pages/Team'
-import { cx, Toasts } from '@/ui/kit'
+import { Button, cx, Sheet, Toasts } from '@/ui/kit'
+import { ChangelogEntries, markChangelogSeen, useUnseenChangelog } from '@/ui/changelog'
 import { BlockSheet, BookingSheet, CheckoutSheet, QuickActions } from '@/ui/operations'
 
 function Tab({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Home; end?: boolean }) {
@@ -48,6 +50,8 @@ function Shell() {
     void linkTeamDevice().catch(() => {})
   }, [])
   const [panel, setPanel] = useState<'menu' | 'booking' | 'fitin' | 'sale' | 'block' | null>(null)
+  const [showChangelog, setShowChangelog] = useState(true)
+  const unseenChanges = useUnseenChangelog()
   const location = useLocation()
   return (
     <div className="mx-auto min-h-dvh max-w-2xl">
@@ -75,6 +79,15 @@ function Shell() {
       {panel === 'fitin' && <BookingSheet initial={{ fitIn: true }} onClose={() => setPanel(null)} />}
       {panel === 'sale' && <CheckoutSheet onClose={() => setPanel(null)} />}
       {panel === 'block' && <BlockSheet onClose={() => setPanel(null)} />}
+      {showChangelog && unseenChanges.length > 0 && (
+        <Sheet
+          title="Novidades"
+          onClose={() => { markChangelogSeen(); setShowChangelog(false) }}
+          footer={<Button variant="primary" block onClick={() => { markChangelogSeen(); setShowChangelog(false) }}>Entendi</Button>}
+        >
+          <ChangelogEntries entries={unseenChanges} />
+        </Sheet>
+      )}
     </div>
   )
 }
@@ -112,6 +125,7 @@ export default function App() {
           <Route path="clientes" element={<ClientsPage />} />
           <Route path="clientes/:id" element={<ClientDetailPage />} />
           <Route path="mais" element={<MorePage />} />
+          <Route path="novidades" element={<ChangelogPage />} />
           <Route path="equipe" element={<TeamPage />} />
           <Route path="financeiro" element={<OwnerOnly><FinancePage /></OwnerOnly>} />
           <Route path="estoque" element={<OwnerOnly><StockPage /></OwnerOnly>} />

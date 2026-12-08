@@ -1,0 +1,71 @@
+// Toda atualização publicada ganha uma entrada aqui, no topo.
+export type ChangelogEntry = {
+  id: string
+  date: string
+  title: string
+  items: string[]
+}
+
+export const changelog: ChangelogEntry[] = [
+  {
+    id: '2026-12-08-cliente',
+    date: '2026-12-08',
+    title: 'Escolha do cliente no agendamento e no encaixe',
+    items: [
+      'Agora você encontra clientes pelo nome, com ou sem acento, ou pelo celular em qualquer formato.',
+      'Os clientes cadastrados mais recentemente aparecem como sugestão.',
+      'Você consegue cadastrar um cliente mesmo sem celular.',
+      'Se faltar escolher o cliente, o botão avisa: “Escolha o cliente”.',
+    ],
+  },
+  {
+    id: '2026-12-07-horarios-passados',
+    date: '2026-12-07',
+    title: 'Encaixes e horários que já passaram',
+    items: [
+      'Os horários que já passaram aparecem com “já passou” e podem ser lançados com o botão “Registrar às...”.',
+      'Você também consegue lançar atendimentos de dias anteriores.',
+      'No encaixe, os horários livres de hoje que já passaram continuam disponíveis para registro.',
+      'Clientes lançados em horários passados não recebem mensagem.',
+    ],
+  },
+  {
+    id: '2026-12-03-app-cliente-comissao',
+    date: '2026-12-03',
+    title: 'App do cliente e comissão por produto',
+    items: [
+      'Agora o cliente tem uma área própria no app.',
+      'Você consegue acompanhar a comissão dos produtos vendidos.',
+    ],
+  },
+  {
+    id: '2026-12-02-clube',
+    date: '2026-12-02',
+    title: 'Novidades nos planos do clube',
+    items: [
+      'Agora você pode oferecer um valor especial no primeiro mês do plano.',
+      'Os planos podem incluir um brinde de aniversário.',
+      'Você também pode usar indicação para trazer novos clientes ao clube.',
+    ],
+  },
+  {
+    id: '2026-11-25-produtos-clientes',
+    date: '2026-11-25',
+    title: 'Produtos e cadastro de clientes',
+    items: [
+      'Agora você pode ler códigos de barras, guardar vários códigos por produto e buscar o nome automaticamente.',
+      'O cadastro avisa quando parece haver um erro de digitação no e-mail.',
+      'Você pode registrar a data de nascimento completa e ver a idade no relatório.',
+      'No celular, a versão nova do app chega sozinha.',
+    ],
+  },
+  {
+    id: '2026-11-24-pix-balcao',
+    date: '2026-11-24',
+    title: 'Pix do balcão',
+    items: [
+      'Agora o Pix pago no balcão cai na conta da barbearia.',
+      'O pagamento aparece sozinho no caixa.',
+    ],
+  },
+]

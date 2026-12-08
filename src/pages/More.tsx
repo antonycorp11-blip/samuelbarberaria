@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Calculator, Copy, Crown, Megaphone, MessageCircle, QrCode, Scissors, Settings, Wallet } from 'lucide-react'
+import { BarChart3, Boxes, Calculator, Copy, Crown, Megaphone, MessageCircle, QrCode, Scissors, Settings, Sparkles, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { QrSheet } from '@/ui/qr'
 import { Link } from 'react-router-dom'
@@ -6,6 +6,7 @@ import { useActor, useDb } from '@/data/store'
 import { Button, Card, PageHeader, Section, toast } from '@/ui/kit'
 import { formatBRL } from '@/domain/money'
 import { firstMonthPrice } from '@/domain/subscriptions'
+import { useUnseenChangelog } from '@/ui/changelog'
 
 const bookingInvite = (shop: string, link: string) =>
   `Fala! Agora ficou fácil cuidar do visual na ${shop} ✂️\n\nAgende seu horário direto pelo celular, em menos de 1 minuto:\n👉 ${link}\n\nEscolha o serviço, o barbeiro e o melhor horário. Funciona 24 horas!`
@@ -20,6 +21,7 @@ const ITEMS = [
   { to: '/marketing', label: 'Marketing', sub: 'Cupons e campanhas', icon: Megaphone, owner: true },
   { to: '/relatorios', label: 'Relatórios', sub: 'Indicadores', icon: BarChart3, owner: true },
   { to: '/config', label: 'Ajustes', sub: 'Serviços e horários', icon: Settings, owner: false },
+  { to: '/novidades', label: 'Novidades', sub: 'O que mudou no app', icon: Sparkles, owner: false },
 ]
 
 export default function MorePage() {
@@ -27,6 +29,7 @@ export default function MorePage() {
   const actor = useActor()
   const invite = bookingInvite(db.settings.shopName, `${location.origin}/agendar`)
   const [qr, setQr] = useState<'agendar' | 'clube' | null>(null)
+  const hasUnseenChanges = useUnseenChangelog().length > 0
   const activePlans = db.plans.filter((p) => p.active)
   const clubFrom = activePlans.length ? Math.min(...activePlans.map(firstMonthPrice)) : null
   const clubPromo = activePlans.some((p) => firstMonthPrice(p) < p.priceCents)
@@ -38,7 +41,10 @@ export default function MorePage() {
           <Link key={i.to} to={i.to}>
             <Card className="h-full p-3.5 active:bg-raised">
               <i.icon size={22} className="text-brass" />
-              <div className="mt-2 font-bold">{i.label}</div>
+              <div className="mt-2 flex items-center gap-2 font-bold">
+                {i.label}
+                {i.to === '/novidades' && hasUnseenChanges && <span className="size-2 rounded-full bg-brass" aria-label="Novidade não vista" />}
+              </div>
               <div className="text-[13px] text-muted">{i.sub}</div>
             </Card>
           </Link>
