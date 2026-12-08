@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
-import { api, signIn } from '@/data/store'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, api, signIn } from '@/data/store'
 import type { Actor } from '@/domain/types'
 import { Button, Field, Input, toast } from '@/ui/kit'
+import { report } from '@/integrations/diagnostics'
+import { showFailure } from '@/ui/failure'
 
 export default function LoginPage() {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null)
@@ -11,6 +13,7 @@ export default function LoginPage() {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState(false)
+  const failures = useRef(0)
 
   useEffect(() => {
     api<{ needsSetup: boolean }>('/api/auth/state')
@@ -26,8 +29,19 @@ export default function LoginPage() {
       const body = needsSetup ? { key, name, email, password } : forgot ? { key, email, password } : { email, password }
       const r = await api<{ token: string; actor: Actor }>(path, { method: 'POST', body: JSON.stringify(body) })
       await signIn(r)
+      failures.current = 0
     } catch (err) {
-      toast.bad(err instanceof Error ? err.message : 'Não foi possível entrar.')
+      if (err instanceof ApiError && err.status === 401) failures.current = 0
+      else {
+        failures.current += 1
+        void report('login_erro', {
+          mensagem: err instanceof Error ? err.message : String(err),
+          status: err instanceof ApiError ? err.status : undefined,
+          consecutivas: failures.current,
+        })
+        if (failures.current === 3) showFailure({ error: err, action: needsSetup ? 'setup' : forgot ? 'reset' : 'login', component: 'LoginPage' })
+      }
+      toast.bad(err instanceof Error ? err.message : String(err))
       setBusy(false)
     }
   }

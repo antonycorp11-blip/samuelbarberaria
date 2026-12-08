@@ -8,6 +8,7 @@ import { weekdayNames } from '@/domain/time'
 import type { PaymentMethod, Service } from '@/domain/types'
 import { METHOD_LABEL } from '@/domain/finance'
 import { SHOP_PIX_KEY } from '@/domain/pix'
+import { showFailure } from '@/ui/failure'
 import {
   attempt, Badge, Button, Card, Field, Input, List, MoneyInput, PageHeader, PercentInput, Row, Section, Sheet, toast, Toggle,
 } from '@/ui/kit'
@@ -106,7 +107,7 @@ function PasswordSheet({ onClose }: { onClose: () => void }) {
       toast.ok('Senha alterada')
       onClose()
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível alterar.')
+      showFailure({ error: e, action: 'alterar senha', component: 'PasswordSheet' })
       setBusy(false)
     }
   }

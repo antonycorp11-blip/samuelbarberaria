@@ -7,6 +7,7 @@ import { applyChanges, type Change } from '@/domain/sync'
 import { emptyState, SCHEMA_VERSION, type Actor, type DbState } from '@/domain/types'
 import { toast } from '@/ui/kit'
 import { report } from '@/integrations/diagnostics'
+import { showFailure } from '@/ui/failure'
 
 /**
  * O servidor é a fonte da verdade. O aparelho guarda uma cópia para abrir rápido e
@@ -46,17 +47,24 @@ function emit() {
 
 export const nowISO = () => new Date().toISOString()
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public path: string, public code?: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session.token}` } : {}), ...init?.headers },
   })
-  const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } }
+  const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: string } }
   if (res.status === 401 && session) {
     void logout()
-    throw new Error('Sessão expirada. Entre de novo.')
+    throw new ApiError('Sessão expirada. Entre de novo.', 401, path, data.error?.code)
   }
-  if (!res.ok) throw new Error(data.error?.message ?? `Erro ${res.status}: o servidor não respondeu.`)
+  if (!res.ok) throw new ApiError(data.error?.message ?? `Erro ${res.status}: o servidor não respondeu.`, res.status, path, data.error?.code)
   return data
 }
 
@@ -80,7 +88,22 @@ async function pull() {
   void set(CACHE, { state: confirmed, version, epoch, schema: SCHEMA_VERSION }).catch(() => {})
 }
 
-const safePull = () => pull().catch(() => {})
+let pullFailures = 0
+const safePull = async () => {
+  try {
+    await pull()
+    pullFailures = 0
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) { pullFailures = 0; return }
+    pullFailures += 1
+    void report('sincronizacao_erro', {
+      mensagem: error instanceof Error ? error.message : String(error),
+      status: error instanceof ApiError ? error.status : undefined,
+      consecutivas: pullFailures,
+    })
+    if (pullFailures === 3) showFailure({ error, action: 'pull', component: 'store' })
+  }
+}
 
 let started = false
 
@@ -131,10 +154,14 @@ export function exec<I, R>(cmd: Command<I, R>, input: I, onServerResult?: (error
       pending -= 1
       await safePull()
     } catch (e) {
-      void report('comando_recusado', { comando: name, mensagem: e instanceof Error ? e.message : String(e) })
+      if (e instanceof TypeError) {
+        void report('sem_conexao', { comando: name, mensagem: e.message, caminho: '/api/command' })
+      } else {
+        showFailure({ error: e, action: name, component: 'exec' })
+      }
       onServerResult?.(e)
       pending -= 1
-      toast.bad(e instanceof TypeError ? 'Sem conexão: não foi salvo.' : e instanceof Error ? e.message : 'Não foi salvo.')
+      if (e instanceof TypeError) toast.bad('Sem conexão: não foi salvo.')
       state = confirmed
       emit()
       await safePull()

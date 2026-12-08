@@ -1,5 +1,5 @@
 import { CalendarDays, Home, Plus, Users, LayoutGrid } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useActor, useReady, useSession } from '@/data/store'
 import { isTeamDevice, markTeamDevice } from '@/integrations/clientAccount'
@@ -27,6 +27,7 @@ import StockPage from '@/pages/Stock'
 import TeamPage from '@/pages/Team'
 import { Button, cx, Sheet, Toasts, useAnySheetOpen } from '@/ui/kit'
 import { installDiagnostics } from '@/integrations/diagnostics'
+import { FailurePanel, showFailure } from '@/ui/failure'
 import { ChangelogEntries, markChangelogSeen, useUnseenChangelog } from '@/ui/changelog'
 import { BlockSheet, BookingSheet, CheckoutSheet, QuickActions } from '@/ui/operations'
 
@@ -118,11 +119,23 @@ function Private() {
   return <Shell />
 }
 
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    showFailure({ error, action: 'render', component: info.componentStack?.trim().split('\n')[0], reload: true })
+  }
+  render() {
+    if (this.state.failed) return <div className="grid min-h-dvh place-items-center p-6 text-center text-bad">A tela falhou. Recarregue o app para tentar novamente.</div>
+    return this.props.children
+  }
+}
+
 export default function App() {
-  useEffect(() => installDiagnostics(), [])
+  useEffect(() => installDiagnostics((error, action) => { showFailure({ error, action }) }), [])
   return (
     <>
-      <Routes>
+      <RouteErrorBoundary><Routes>
         <Route path="/agendar" element={<PublicBookingPage />} />
         <Route path="/agendar/cancelar" element={<PublicCancelPage />} />
         <Route path="/clube/*" element={<PublicClubPage />} />
@@ -147,8 +160,9 @@ export default function App() {
           <Route path="notificacoes" element={<OwnerOnly><NotificationsPage /></OwnerOnly>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
-      </Routes>
+      </Routes></RouteErrorBoundary>
       <Toasts />
+      <FailurePanel />
     </>
   )
 }

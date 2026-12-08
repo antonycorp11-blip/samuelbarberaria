@@ -6,16 +6,18 @@ let countedToken: string | null = null
 export async function report(kind: string, data: Record<string, unknown>): Promise<void> {
   try {
     const session = JSON.parse(localStorage.getItem('samuel-session') ?? 'null') as { token?: string } | null
-    if (!session?.token) return
-    if (countedToken !== session.token) {
-      countedToken = session.token
+    const token = session?.token ?? null
+    const teamPath = typeof location !== 'undefined' && !/^\/(agendar|clube|cliente)(\/|$)/.test(location.pathname)
+    if (!token && !(teamPath && (kind === 'login_erro' || kind === 'falha'))) return
+    if (countedToken !== (token ?? 'sem-sessao')) {
+      countedToken = token ?? 'sem-sessao'
       sent = 0
     }
     if (sent >= MAX_REPORTS) return
     sent += 1
     await fetch('/api/log', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ kind, data }),
     })
   } catch {
@@ -34,46 +36,42 @@ export function resetReportsForTest(): void {
 
 function shortTarget(target: EventTarget | null): string {
   if (!(target instanceof Element)) return String(target ?? '')
-  return `${target.tagName.toLowerCase()}${[...target.classList].slice(0, 3).map((name) => `.${name.slice(0, 32)}`).join('')}`.slice(0, 120)
+  return `${target.tagName.toLowerCase()}${[...target.classList].slice(0, 2).map((name) => `.${name.slice(0, 20)}`).join('')}`.slice(0, 60)
 }
 
-function errorData(value: unknown) {
+export type TouchRecord = { tipo: string; alvo: string; noTopo: string; horario: string }
+
+export function createTouchBuffer(limit = 15) {
+  let items: TouchRecord[] = []
   return {
-    mensagem: value instanceof Error ? value.message.slice(0, 500) : String(value).slice(0, 500),
-    stack: value instanceof Error ? value.stack?.slice(0, 800) : undefined,
-    userAgent: navigator.userAgent,
+    add(item: TouchRecord) { items = [...items, item].slice(-limit) },
+    get() { return [...items] },
+    clear() { items = [] },
   }
+}
+
+const touches = createTouchBuffer()
+export const recentTouches = () => touches.get()
+
+function trackTouch(event: PointerEvent | MouseEvent) {
+  // Não guarda texto digitado, valores de campos nem dados de autenticação.
+  if (event.type === 'click' && event instanceof MouseEvent && event.detail > 0) return
+  const path = location.pathname
+  if (/^\/(agendar|clube|cliente)(\/|$)/.test(path)) return
+  touches.add({
+    tipo: event.type === 'pointerdown' && 'pointerType' in event ? `pointerdown:${event.pointerType}` : event.type,
+    alvo: shortTarget(event.target),
+    noTopo: shortTarget(document.elementFromPoint(event.clientX, event.clientY)),
+    horario: new Date().toISOString(),
+  })
 }
 
 let globalInstalled = false
-export function installDiagnostics(): void {
+export function installDiagnostics(onFailure: (error: unknown, action: string) => void): void {
   if (globalInstalled) return
   globalInstalled = true
-  window.addEventListener('error', (event) => { void report('erro_window', errorData(event.error ?? event.message)) })
-  window.addEventListener('unhandledrejection', (event) => { void report('rejeicao_window', errorData(event.reason)) })
-}
-
-export function watchBookingTouches(): () => void {
-  const track = (event: MouseEvent | PointerEvent) => {
-    const x = event.clientX
-    const y = event.clientY
-    const sheet = document.querySelector('[role="dialog"][aria-label="Novo agendamento"], [role="dialog"][aria-label="Encaixe"]')
-    void report('toque_agendamento', {
-      type: event.type,
-      pointerType: 'pointerType' in event ? event.pointerType : undefined,
-      x, y,
-      alvo: shortTarget(event.target),
-      noTopo: shortTarget(document.elementFromPoint(x, y)),
-      dentroDaFolha: Boolean(sheet?.contains(event.target as Node)),
-      userAgent: navigator.userAgent,
-      largura: window.innerWidth,
-      altura: window.innerHeight,
-    })
-  }
-  document.addEventListener('pointerdown', track, { capture: true })
-  document.addEventListener('click', track, { capture: true })
-  return () => {
-    document.removeEventListener('pointerdown', track, { capture: true })
-    document.removeEventListener('click', track, { capture: true })
-  }
+  window.addEventListener('error', (event) => onFailure(event.error ?? event.message, 'window.error'))
+  window.addEventListener('unhandledrejection', (event) => onFailure(event.reason, 'window.unhandledrejection'))
+  document.addEventListener('pointerdown', trackTouch, { capture: true })
+  document.addEventListener('click', trackTouch, { capture: true })
 }

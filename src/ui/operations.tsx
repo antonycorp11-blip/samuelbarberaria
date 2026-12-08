@@ -1,6 +1,7 @@
 import { Check, Clock, Copy, Plus, QrCode, ScanLine, Search, Trash2, UserPlus, Zap } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { report, watchBookingTouches } from '@/integrations/diagnostics'
+import { useMemo, useState } from 'react'
+import { report } from '@/integrations/diagnostics'
+import { showFailure } from '@/ui/failure'
 import { waTemplates } from '@/domain/whatsapp'
 import { WhatsAppButton } from './whatsapp'
 import { QrSvg } from './qr'
@@ -72,7 +73,13 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
       onChange(id)
       setAdding(false)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não foi possível salvar o cliente.')
+      if (e instanceof DomainError) {
+        setError(`${e.message} · ${e.code}`)
+        void report('regra', { codigo: e.code, mensagem: e.message, acao: 'upsertClient' })
+      } else {
+        setError(e instanceof Error ? e.message : String(e))
+        showFailure({ error: e, action: 'upsertClient', component: 'ClientPicker' })
+      }
     }
   }
 
@@ -177,7 +184,6 @@ export function BookingSheet({ onClose, initial }: {
   onClose: () => void
   initial?: { barberId?: ID; date?: DateKey; start?: ISO; clientId?: ID; fitIn?: boolean; waitlistId?: ID; serviceIds?: ID[] }
 }) {
-  useEffect(() => watchBookingTouches(), [])
   const db = useDb()
   const actor = useActor()
   const barbers = db.barbers.filter((b) => b.active && (actor.role === 'owner' || b.id === actor.barberId))
@@ -241,6 +247,11 @@ export function BookingSheet({ onClose, initial }: {
     <Sheet
       title={fitIn ? 'Encaixe' : 'Novo agendamento'}
       onClose={onClose}
+      debugState={() => ({
+        cliente: clientId || 'vazio', servicos: serviceIds, profissional: barberId || 'vazio',
+        dia: date, horario: start || 'vazio', horarioValido: Boolean(validSlot),
+        botaoApagado: !canSave, motivoBotao: !canSave ? saveLabel : 'habilitado',
+      })}
       footer={
         <Button variant="primary" block disabled={!canSave} onClick={save}>
           {saveLabel}
@@ -484,8 +495,8 @@ export function CheckoutSheet({ appointment, onClose, onBack }: { appointment?: 
     try {
       await navigator.clipboard.writeText(pixCode ?? '')
       toast.ok('Código Pix copiado')
-    } catch {
-      toast.bad('Não foi possível copiar.')
+    } catch (error) {
+      showFailure({ error, action: 'copiar Pix', component: 'CheckoutSheet' })
     }
   }
 

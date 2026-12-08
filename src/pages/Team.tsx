@@ -11,6 +11,7 @@ import {
   attempt, Avatar, Badge, Button, Card, Chips, cx, Empty, Field, IconButton, Input, List, Meter, PageHeader, PercentInput, Row, Section, Sheet, Stat, toast, Toggle,
 } from '@/ui/kit'
 import { EmailFix } from '@/ui/emailFix'
+import { showFailure } from '@/ui/failure'
 
 const METHODS = (Object.keys(METHOD_LABEL) as PaymentMethod[]).map((value) => ({ value, label: METHOD_LABEL[value] }))
 
@@ -76,7 +77,7 @@ function StaffAccess({ barberId, name, initialEmail }: { barberId: ID; name: str
       setPassword('')
       toast.ok('Acesso salvo')
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível salvar.')
+      showFailure({ error: e, action: 'salvar acesso', component: 'StaffAccess' })
     }
   }
   return (

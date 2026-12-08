@@ -243,8 +243,30 @@ const LIMITED: Record<string, 'public' | 'auth'> = {
   '/api/auth/reset': 'auth',
 }
 
+async function receiveLog(req: Request, db: Database, allowedKinds?: readonly string[]): Promise<Response> {
+  try {
+    const raw = await req.text()
+    if (raw.length > 6000) return json({ ok: true })
+    const body = JSON.parse(raw) as { kind?: unknown; data?: unknown }
+    if (typeof body?.kind !== 'string' || !body.kind || body.kind.length > 40 ||
+        (allowedKinds && !allowedKinds.includes(body.kind)) ||
+        body.data === null || typeof body.data !== 'object' ||
+        new TextEncoder().encode(JSON.stringify(body.data)).length > 4096) return json({ ok: true })
+    await db.log(body.kind, body.data)
+  } catch {
+    // Falha de telemetria nunca afeta a operação da equipe.
+  }
+  return json({ ok: true })
+}
+
 async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Response | null> {
   const { env, store, db } = deps
+  if (path === '/api/log' && req.method === 'POST' && !req.headers.has('authorization')) {
+    const body = await req.clone().json().catch(() => null) as { kind?: unknown } | null
+    if (body?.kind !== 'login_erro' && body?.kind !== 'falha') return null
+    if (await tooMany(req, env.AUTH_LIMITER, 'diagnostico-login')) return json({ ok: true })
+    return receiveLog(req, db, ['login_erro', 'falha'])
+  }
   const scope = req.method === 'POST' ? LIMITED[path] : undefined
   if (scope && (await tooMany(req, scope === 'public' ? env.PUBLIC_LIMITER : env.AUTH_LIMITER, scope))) {
     return fail('Muitas tentativas seguidas. Aguarde um minuto.', 429)
@@ -577,18 +599,7 @@ async function privateRoutes(path: string, req: Request, actor: Actor, deps: Dep
   const { env, store, db, sendEmail, http = fetch } = deps
 
   if (path === '/api/log' && req.method === 'POST') {
-    try {
-      const raw = await req.text()
-      if (raw.length > 6000) return json({ ok: true })
-      const body = JSON.parse(raw) as { kind?: unknown; data?: unknown }
-      if (typeof body?.kind !== 'string' || !body.kind || body.kind.length > 40 ||
-          body.data === null || typeof body.data !== 'object' ||
-          new TextEncoder().encode(JSON.stringify(body.data)).length > 4096) return json({ ok: true })
-      await db.log(body.kind, body.data)
-    } catch {
-      // Falha de telemetria nunca afeta a operação da equipe.
-    }
-    return json({ ok: true })
+    return receiveLog(req, db)
   }
 
   if (path === '/api/products/lookup' && req.method === 'GET') {

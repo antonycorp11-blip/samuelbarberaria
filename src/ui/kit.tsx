@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { DomainError } from '@/domain/errors'
 import { formatBRL } from '@/domain/money'
+import { report } from '@/integrations/diagnostics'
+import { showFailure } from '@/ui/failure'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 export { cx }
@@ -60,10 +62,13 @@ export function attempt(fn: () => void, success?: string): boolean {
     if (success) toast.ok(success)
     return true
   } catch (e) {
-    if (e instanceof DomainError) toast.bad(e.message)
+    if (e instanceof DomainError) {
+      toast.bad(`${e.message} · ${e.code}`)
+      void report('regra', { codigo: e.code, mensagem: e.message, tela: typeof location === 'undefined' ? '/' : location.pathname })
+    }
     else {
       console.error(e)
-      toast.bad('Algo deu errado. Nada foi salvo.')
+      showFailure({ error: e, action: fn.name || 'attempt' })
     }
     return false
   }
@@ -427,7 +432,7 @@ function useBackButtonClose(close: () => void, title: string) {
   }, [])
 }
 
-export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({ title, onClose, children, footer, debugState }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; debugState?: () => Record<string, unknown> }) {
   const panel = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -467,7 +472,13 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
           <IconButton label="Fechar" onClick={onClose}><X size={20} /></IconButton>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4">{children}</div>
-        {footer && <div className="pb-safe border-t border-line px-4 pt-3">{footer}</div>}
+        <div className="pb-safe border-t border-line px-4 pt-3">
+          {footer}
+          <button type="button" className="mt-2 min-h-9 text-left text-xs text-muted underline decoration-muted/40" onClick={() => {
+            try { showFailure({ mode: 'relato', action: 'Não funcionou?', sheet: title, formState: debugState?.() }) }
+            catch (error) { showFailure({ error, action: 'debugState', sheet: title }) }
+          }}>Não funcionou? Avise o suporte</button>
+        </div>
       </div>
     </div>,
     document.body,

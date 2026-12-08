@@ -1,12 +1,24 @@
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const builtAt = new Date().toISOString()
+let gitHash = ''
+try {
+  gitHash = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim()
+} catch {
+  // O build também funciona sem metadados do Git.
+}
+
 export default defineConfig({
   // Versão do app mostrada em Ajustes: data e hora da publicação, em Cuiabá.
-  define: { __APP_VERSION__: JSON.stringify(new Date(Date.now() - 4 * 3600_000).toISOString().slice(0, 16).replace('T', ' ')) },
+  define: {
+    __APP_VERSION__: JSON.stringify(new Date(Date.now() - 4 * 3600_000).toISOString().slice(0, 16).replace('T', ' ')),
+    __BUILD__: JSON.stringify(`${builtAt}${gitHash ? ` · ${gitHash}` : ''}`),
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   plugins: [
     react(),
@@ -50,5 +62,5 @@ export default defineConfig({
       },
     }),
   ],
-  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 60000, hookTimeout: 60000 },
+  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 60000, hookTimeout: 60000, maxWorkers: 4 },
 })

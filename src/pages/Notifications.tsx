@@ -6,8 +6,7 @@ import { sendNow, serverStatus } from '@/integrations/notify'
 import { enablePush, pushStatus, type PushStatus } from '@/integrations/push'
 import { Badge, Button, Card, Field, Input, List, PageHeader, Row, Section, toast } from '@/ui/kit'
 import { EmailFix } from '@/ui/emailFix'
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Falha no envio.')
+import { showFailure } from '@/ui/failure'
 
 export default function NotificationsPage() {
   const db = useDb()
@@ -18,7 +17,7 @@ export default function NotificationsPage() {
 
   const refresh = useCallback(async () => {
     setPush(await pushStatus())
-    setServer(await serverStatus().catch(() => null))
+    setServer(await serverStatus().catch((error) => { showFailure({ error, action: 'serverStatus', component: 'NotificationsPage' }); return null }))
   }, [])
 
   useEffect(() => void refresh(), [refresh])
@@ -29,7 +28,7 @@ export default function NotificationsPage() {
       await fn()
       toast.ok(success)
     } catch (e) {
-      toast.bad(errorText(e))
+      showFailure({ error: e, action: name, component: 'NotificationsPage' })
     }
     setBusy('')
   }

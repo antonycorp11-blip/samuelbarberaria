@@ -207,6 +207,14 @@ describe('rota de diagnóstico', () => {
     s.db.log = async () => { throw new Error('banco offline') }
     expect((await s.call('/api/log', { token: owner, body: { kind: 'erro', data: {} } })).status).toBe(200)
   })
+
+  it('aceita apenas diagnósticos de login antes da sessão', async () => {
+    const s = server()
+    expect((await s.call('/api/log', { body: { kind: 'login_erro', data: { mensagem: 'falhou' } } })).status).toBe(200)
+    expect((await s.call('/api/log', { body: { kind: 'falha', data: { codigo: 'E-7K3Q9', texto: 'Login falhou' } } })).status).toBe(200)
+    expect((await s.call('/api/log', { body: { kind: 'toque', data: {} } })).status).toBe(401)
+    expect(s.db.logs.map((item) => item.kind)).toEqual(['login_erro', 'falha'])
+  })
 })
 
 describe('busca de produto no Cosmos', () => {

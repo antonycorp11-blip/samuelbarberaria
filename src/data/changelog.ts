@@ -8,6 +8,15 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-08-painel-falhas',
+    date: '2026-12-08',
+    title: 'Aviso de falha com detalhes',
+    items: [
+      'Se algo falhar, aparece uma tela com o motivo e um código — tire print e mande para o suporte.',
+      'Em qualquer tela, o link “Não funcionou?” manda um relato automático.',
+    ],
+  },
+  {
     id: '2026-12-08-escolha-cliente-v2',
     date: '2026-12-08',
     title: 'Escolha do cliente refeita',
