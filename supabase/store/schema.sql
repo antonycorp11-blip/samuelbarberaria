@@ -191,6 +191,29 @@ begin
   return (select jsonb_build_object('role', role, 'name', name) from barbearia.staff where email = lower(trim(p_email)));
 end $$;
 
+-- Diagnóstico de falhas no aparelho da equipe. Não participa da sincronização do app.
+create table barbearia.app_logs (
+  id bigserial primary key,
+  at timestamptz default now(),
+  kind text,
+  data jsonb
+);
+alter table barbearia.app_logs enable row level security;
+
+create function public.barbearia_log(p_secret text, p_kind text, p_data jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform barbearia.check_secret(p_secret);
+  if p_kind is null or length(p_kind) = 0 or length(p_kind) > 40
+    or p_data is null or pg_catalog.octet_length(p_data::text) > 4096 then
+    raise exception 'log inválido' using errcode = 'P0001';
+  end if;
+  insert into barbearia.app_logs (kind, data) values (p_kind, p_data);
+end $$;
+
+revoke execute on function public.barbearia_log(text, text, jsonb) from public, authenticated;
+grant execute on function public.barbearia_log(text, text, jsonb) to anon;
+
 do $$
 declare f text;
 begin

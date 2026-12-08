@@ -6,6 +6,7 @@ import { run, type Command, type Ctx } from '@/domain/engine'
 import { applyChanges, type Change } from '@/domain/sync'
 import { emptyState, SCHEMA_VERSION, type Actor, type DbState } from '@/domain/types'
 import { toast } from '@/ui/kit'
+import { report } from '@/integrations/diagnostics'
 
 /**
  * O servidor é a fonte da verdade. O aparelho guarda uma cópia para abrir rápido e
@@ -116,7 +117,7 @@ function ctx(ids: string[] = []): Ctx {
 }
 
 /** Executa um comando. Regra violada lança DomainError na hora e nada muda. */
-export function exec<I, R>(cmd: Command<I, R>, input: I): R {
+export function exec<I, R>(cmd: Command<I, R>, input: I, onServerResult?: (error?: unknown) => void): R {
   const name = commandName(cmd)
   const ids: string[] = []
   const { state: next, result } = run(state, cmd, input, ctx(ids))
@@ -126,9 +127,12 @@ export function exec<I, R>(cmd: Command<I, R>, input: I): R {
   queue = queue.then(async () => {
     try {
       await api('/api/command', { method: 'POST', body: JSON.stringify({ name, input, ids }) })
+      onServerResult?.()
       pending -= 1
       await safePull()
     } catch (e) {
+      void report('comando_recusado', { comando: name, mensagem: e instanceof Error ? e.message : String(e) })
+      onServerResult?.(e)
       pending -= 1
       toast.bad(e instanceof TypeError ? 'Sem conexão: não foi salvo.' : e instanceof Error ? e.message : 'Não foi salvo.')
       state = confirmed

@@ -8,6 +8,15 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-08-escolha-cliente-v2',
+    date: '2026-12-08',
+    title: 'Escolha do cliente refeita',
+    items: [
+      'Escolher o cliente agora marca na hora em dourado com um check.',
+      'Se algo der errado, o app avisa a equipe técnica automaticamente para corrigir.',
+    ],
+  },
+  {
     id: '2026-12-08-cliente',
     date: '2026-12-08',
     title: 'Escolha do cliente no agendamento e no encaixe',

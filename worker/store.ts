@@ -89,6 +89,7 @@ export function supabaseDb(url: string, key: string, secret: string) {
     },
     login: (email: string, password: string) =>
       rpc<{ role?: 'owner' | 'barber'; barberId?: string | null; name?: string; email?: string; locked?: boolean } | null>('barbearia_login', { p_email: email, p_password: password }),
+    log: (kind: string, data: unknown) => rpc<null>('barbearia_log', { p_kind: kind, p_data: data }),
   }
 }
 

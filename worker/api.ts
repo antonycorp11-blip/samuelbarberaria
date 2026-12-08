@@ -576,6 +576,21 @@ async function login(email: string, password: string, { db, env }: Deps) {
 async function privateRoutes(path: string, req: Request, actor: Actor, deps: Deps): Promise<Response> {
   const { env, store, db, sendEmail, http = fetch } = deps
 
+  if (path === '/api/log' && req.method === 'POST') {
+    try {
+      const raw = await req.text()
+      if (raw.length > 6000) return json({ ok: true })
+      const body = JSON.parse(raw) as { kind?: unknown; data?: unknown }
+      if (typeof body?.kind !== 'string' || !body.kind || body.kind.length > 40 ||
+          body.data === null || typeof body.data !== 'object' ||
+          new TextEncoder().encode(JSON.stringify(body.data)).length > 4096) return json({ ok: true })
+      await db.log(body.kind, body.data)
+    } catch {
+      // Falha de telemetria nunca afeta a operação da equipe.
+    }
+    return json({ ok: true })
+  }
+
   if (path === '/api/products/lookup' && req.method === 'GET') {
     const gtin = new URL(req.url).searchParams.get('gtin') ?? ''
     if (!validGtin(gtin)) return fail('Código de barras inválido.', 400)

@@ -21,6 +21,8 @@ class FakeDb implements StoreDb {
   version = 0
   staff = new Map<string, { password: string; role: string; barberId: string | null; name: string }>()
   beforePush?: () => void
+  logs: { kind: string; data: unknown }[] = []
+  log = async (kind: string, data: unknown) => { this.logs.push({ kind, data }); return null }
 
   async pull(since: number) {
     const changes = [...this.rows.values()].filter((r) => r.version > since).map(({ c, id, data }) => ({ c, id, data }))
@@ -194,6 +196,18 @@ function server() {
   }
   return { db, deps, mails, pushes, gateway, call, install, state, webhook }
 }
+
+describe('rota de diagnóstico', () => {
+  it('aceita só equipe autenticada e não quebra quando o banco falha', async () => {
+    const s = server()
+    const owner = await s.install()
+    expect((await s.call('/api/log', { body: { kind: 'toque', data: { x: 1 } } })).status).toBe(401)
+    expect((await s.call('/api/log', { token: owner, body: { kind: 'toque', data: { x: 1 } } })).status).toBe(200)
+    expect(s.db.logs).toEqual([{ kind: 'toque', data: { x: 1 } }])
+    s.db.log = async () => { throw new Error('banco offline') }
+    expect((await s.call('/api/log', { token: owner, body: { kind: 'erro', data: {} } })).status).toBe(200)
+  })
+})
 
 describe('busca de produto no Cosmos', () => {
   it('encontra o produto com token e cabeçalhos certos', async () => {

@@ -48,6 +48,14 @@ describe('banco isolado', () => {
     await expect(db.query(`select public.barbearia_push('x', 0, '[]')`)).rejects.toThrow(/acesso negado/)
   })
 
+  it('logs só aceitam a chave do servidor e dados pequenos', async () => {
+    await expect(db.query(`select public.barbearia_log('errada', 'toque', '{}'::jsonb)`)).rejects.toThrow(/acesso negado/)
+    await expect(db.query('select public.barbearia_log($1, $2, $3::jsonb)', [S, 'x'.repeat(41), '{}'])).rejects.toThrow(/log inválido/)
+    await expect(db.query('select public.barbearia_log($1, $2, $3::jsonb)', [S, 'toque', JSON.stringify({ x: 'a'.repeat(5000) })])).rejects.toThrow(/log inválido/)
+    await db.query('select public.barbearia_log($1, $2, $3::jsonb)', [S, 'toque', '{"x":1}'])
+    expect((await db.query<{ kind: string }>('select kind from barbearia.app_logs')).rows.at(-1)?.kind).toBe('toque')
+  })
+
   it('o papel público não enxerga as tabelas', async () => {
     await db.exec('set role anon')
     await expect(db.query('select * from barbearia.entities')).rejects.toThrow(/permission denied/)

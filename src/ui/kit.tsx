@@ -361,6 +361,16 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
  * Cada folha aberta ganha uma entrada no histórico; fechar pelo X remove essa entrada.
  */
 const openSheets: number[] = []
+const sheetTitles = new Map<number, string>()
+const sheetSubscribers = new Set<() => void>()
+const notifySheets = () => sheetSubscribers.forEach((listener) => listener())
+export const anySheetOpen = () => openSheets.some((id) => sheetTitles.get(id) !== 'Novidades')
+export function useAnySheetOpen() {
+  return useSyncExternalStore((listener) => {
+    sheetSubscribers.add(listener)
+    return () => { sheetSubscribers.delete(listener) }
+  }, anySheetOpen, () => false)
+}
 const sheetClosers = new Map<number, () => void>()
 let sheetSeq = 0
 let ignoredPops = 0
@@ -380,12 +390,14 @@ if (typeof window !== 'undefined') {
 
 const currentSheet = () => (history.state as { sheet?: number } | null)?.sheet
 
-function useBackButtonClose(close: () => void) {
+function useBackButtonClose(close: () => void, title: string) {
   const closeRef = useRef(close)
   closeRef.current = close
   useEffect(() => {
     const id = ++sheetSeq
+    sheetTitles.set(id, title)
     openSheets.push(id)
+    notifySheets()
     sheetClosers.set(id, () => closeRef.current())
     // Uma folha abrindo outra (o menu + abrindo o agendamento) troca de entrada, sem empilhar nem perder.
     if (releasing !== null && currentSheet() === releasing) {
@@ -396,6 +408,8 @@ function useBackButtonClose(close: () => void) {
     }
     return () => {
       openSheets.splice(openSheets.indexOf(id), 1)
+      sheetTitles.delete(id)
+      notifySheets()
       sheetClosers.delete(id)
       // Fechou pelo X ou ao concluir: a entrada desta folha sai do histórico, salvo se outra folha a reaproveitar.
       if (currentSheet() === id) {
@@ -417,7 +431,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
   const panel = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-  useBackButtonClose(onClose)
+  useBackButtonClose(onClose, title)
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -439,14 +453,14 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="anim-fade absolute inset-0 bg-black/65" onClick={onClose} />
+      <div className="pointer-events-auto absolute inset-0 bg-black/65" onClick={onClose} />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="anim-sheet relative flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-surface outline-none sm:rounded-3xl"
+        className="anim-sheet pointer-events-auto relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-surface outline-none sm:rounded-3xl"
       >
         <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
           <h2 className="truncate font-display text-xl font-semibold">{title}</h2>

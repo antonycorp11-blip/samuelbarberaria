@@ -1,5 +1,6 @@
 import { Check, Clock, Copy, Plus, QrCode, ScanLine, Search, Trash2, UserPlus, Zap } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { report, watchBookingTouches } from '@/integrations/diagnostics'
 import { waTemplates } from '@/domain/whatsapp'
 import { WhatsAppButton } from './whatsapp'
 import { QrSvg } from './qr'
@@ -75,15 +76,6 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
     }
   }
 
-  if (selected) {
-    return (
-      <div className="flex items-center gap-3 rounded-xl bg-raised p-2.5">
-        <Avatar name={selected.name} size={36} />
-        <div className="min-w-0 flex-1 truncate font-semibold">{selected.name}</div>
-        <Button variant="ghost" className="min-h-9" onClick={() => onChange(null)}>Trocar</Button>
-      </div>
-    )
-  }
   if (adding) {
     return (
       <div className="space-y-2 rounded-xl bg-raised p-3">
@@ -98,29 +90,32 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
       </div>
     )
   }
+  const options = term ? results : recent
   return (
     <div className="space-y-2">
-      <div className="relative">
-        <Search size={18} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
-        <Input className="pl-10" placeholder="Nome ou celular" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente" />
-      </div>
-      {!term && recent.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {recent.map((c) => (
-            <button key={c.id} type="button" onClick={() => onChange(c.id)} className="min-h-11 rounded-xl bg-raised px-3 text-sm font-semibold active:brightness-125">
-              {c.name.split(' ').slice(0, 2).join(' ')}
-            </button>
-          ))}
+      {selected && (
+        <div className="flex items-center gap-3 rounded-xl border border-brass bg-brass/15 p-2.5">
+          <Avatar name={selected.name} size={36} />
+          <div className="min-w-0 flex-1 truncate font-semibold">Cliente: {selected.name}</div>
+          <Button variant="ghost" className="min-h-9" onClick={() => onChange(null)}>Trocar</Button>
         </div>
       )}
+      <div className="relative">
+        <Search size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
+        <Input className="pl-10" placeholder="Nome ou celular" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente" />
+      </div>
       {term && results.length === 0 && <p className="rounded-xl bg-raised p-3 text-sm text-muted">Nenhum cliente encontrado</p>}
-      {results.length > 0 && (
-        <div className="divide-y divide-line/70 overflow-hidden rounded-xl bg-raised">
-          {results.map((c) => (
-            <button key={c.id} type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => onChange(c.id)} className="flex min-h-14 w-full flex-col justify-center px-3.5 py-2.5 text-left active:bg-surface">
-              <span className="truncate text-[15px] font-semibold">{c.name}</span>
-              {c.phone && <span className="truncate text-[13px] text-muted">{c.phone}</span>}
-            </button>
+      {options.length > 0 && (
+        <div className="divide-y divide-line/70 overflow-hidden rounded-xl bg-raised" role="radiogroup" aria-label="Clientes">
+          {options.map((c) => (
+            <label key={c.id} className={cx('flex min-h-14 w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left', value === c.id ? 'bg-brass text-brass-ink' : 'bg-raised text-ink')}>
+              <input type="radio" name="cliente" value={c.id} checked={value === c.id} onChange={() => onChange(c.id)} className="size-5 shrink-0 accent-[#b9954f]" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold">{c.name}</span>
+                {c.phone && <span className="block truncate text-[13px] opacity-70">{c.phone}</span>}
+              </span>
+              {value === c.id && <Check size={19} aria-hidden="true" />}
+            </label>
           ))}
         </div>
       )}
@@ -182,6 +177,7 @@ export function BookingSheet({ onClose, initial }: {
   onClose: () => void
   initial?: { barberId?: ID; date?: DateKey; start?: ISO; clientId?: ID; fitIn?: boolean; waitlistId?: ID; serviceIds?: ID[] }
 }) {
+  useEffect(() => watchBookingTouches(), [])
   const db = useDb()
   const actor = useActor()
   const barbers = db.barbers.filter((b) => b.active && (actor.role === 'owner' || b.id === actor.barberId))
@@ -224,13 +220,22 @@ export function BookingSheet({ onClose, initial }: {
       : !validSlot ? 'Escolha um horário'
         : !clientId ? 'Escolha o cliente'
           : `${start && start < now ? 'Registrar' : 'Marcar'} às ${timeOf(start as ISO)} · ${formatBRL(priceOf(db, serviceIds))}`
-  const save = () =>
-    attempt(() => {
-      exec(createAppointment, {
-        clientId: clientId as ID, barberId: barberId as ID, serviceIds, start: start as ISO, notes, fitIn, waitlistId: initial?.waitlistId,
-      })
-      onClose()
+  const save = () => {
+    const ok = attempt(() => {
+      try {
+        exec(createAppointment, {
+          clientId: clientId as ID, barberId: barberId as ID, serviceIds, start: start as ISO, notes, fitIn, waitlistId: initial?.waitlistId,
+        }, (error) => {
+          void report(error ? 'agendamento_erro' : 'agendamento_ok', error ? { mensagem: error instanceof Error ? error.message : String(error) } : { fitIn })
+        })
+        onClose()
+      } catch (error) {
+        void report('agendamento_erro', { mensagem: error instanceof Error ? error.message : String(error) })
+        throw error
+      }
     }, start && start < now ? 'Atendimento registrado' : 'Horário marcado')
+    return ok
+  }
 
   return (
     <Sheet
@@ -242,7 +247,7 @@ export function BookingSheet({ onClose, initial }: {
         </Button>
       }
     >
-      <Field label="Cliente"><ClientPicker value={clientId} onChange={setClientId} /></Field>
+      <Field label="Cliente"><ClientPicker value={clientId} onChange={(id) => { setClientId(id); if (id) void report('cliente_escolhido', { id }) }} /></Field>
       <div>
         <span className="mb-1.5 block text-[13px] font-bold text-muted">Serviços</span>
         <Chips multi value={serviceIds} onChange={toggleService} options={services.map((s) => ({ value: s.id, label: s.name, sub: `${s.durationMin}min` }))} />

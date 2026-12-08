@@ -25,7 +25,8 @@ import ReportsPage from '@/pages/Reports'
 import SettingsPage from '@/pages/Settings'
 import StockPage from '@/pages/Stock'
 import TeamPage from '@/pages/Team'
-import { Button, cx, Sheet, Toasts } from '@/ui/kit'
+import { Button, cx, Sheet, Toasts, useAnySheetOpen } from '@/ui/kit'
+import { installDiagnostics } from '@/integrations/diagnostics'
 import { ChangelogEntries, markChangelogSeen, useUnseenChangelog } from '@/ui/changelog'
 import { BlockSheet, BookingSheet, CheckoutSheet, QuickActions } from '@/ui/operations'
 
@@ -51,12 +52,19 @@ function Shell() {
   }, [])
   const [panel, setPanel] = useState<'menu' | 'booking' | 'fitin' | 'sale' | 'block' | null>(null)
   const [showChangelog, setShowChangelog] = useState(true)
+  const [noticeReady, setNoticeReady] = useState(false)
+  const sheetOpen = useAnySheetOpen()
   const unseenChanges = useUnseenChangelog()
   const location = useLocation()
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNoticeReady(true), 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const noticeOpen = noticeReady && showChangelog && unseenChanges.length > 0 && panel === null && !sheetOpen
   return (
     <div className="mx-auto min-h-dvh max-w-2xl">
-      <main key={location.pathname} className="pb-nav anim-fade"><Outlet /></main>
-      <nav aria-label="Principal" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur print:hidden">
+      <main key={location.pathname} inert={noticeOpen} className="pb-nav anim-fade"><Outlet /></main>
+      <nav aria-label="Principal" inert={noticeOpen} className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-2xl items-center px-2 pt-1">
           <Tab to="/" label="Início" icon={Home} end />
           <Tab to="/agenda" label="Agenda" icon={CalendarDays} />
@@ -64,7 +72,7 @@ function Shell() {
             <button
               type="button"
               aria-label="Nova ação"
-              onClick={() => setPanel('menu')}
+              onClick={() => { if (!noticeOpen) setPanel('menu') }}
               className="grid size-13 place-items-center rounded-2xl bg-brass text-brass-ink shadow-lg shadow-brass/20 active:brightness-90"
             >
               <Plus size={26} strokeWidth={2.6} />
@@ -79,7 +87,7 @@ function Shell() {
       {panel === 'fitin' && <BookingSheet initial={{ fitIn: true }} onClose={() => setPanel(null)} />}
       {panel === 'sale' && <CheckoutSheet onClose={() => setPanel(null)} />}
       {panel === 'block' && <BlockSheet onClose={() => setPanel(null)} />}
-      {showChangelog && unseenChanges.length > 0 && (
+      {noticeOpen && (
         <Sheet
           title="Novidades"
           onClose={() => { markChangelogSeen(); setShowChangelog(false) }}
@@ -111,6 +119,7 @@ function Private() {
 }
 
 export default function App() {
+  useEffect(() => installDiagnostics(), [])
   return (
     <>
       <Routes>
