@@ -1,12 +1,13 @@
 import { MessageCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { waLink } from '@/domain/whatsapp'
+import { waLink, waNumber } from '@/domain/whatsapp'
 import { cx } from './kit'
 
 /** Abre o WhatsApp com a mensagem pronta. É um link: funciona no celular e no computador. */
 export function WhatsAppButton({ phone, text, children, compact, className }: {
   phone: string | null; text: string; children?: ReactNode; compact?: boolean; className?: string
 }) {
+  if (!phone || !waNumber(phone)) return null
   return (
     <a
       href={waLink(phone, text)}

@@ -73,7 +73,7 @@ export default function HomePage() {
         <Section title="Aniversariantes de hoje 🎉">
           <List>
             {birthdays.map((c) => (
-              <Row key={c.id} to={`/clientes/${c.id}`} left={<Avatar name={c.name} />} title={c.name} sub="Mande os parabéns" action={<WhatsAppButton compact phone={c.phone} text={waTemplates.birthday(db, c)} />} />
+              <Row key={c.id} to={`/clientes/${c.id}`} left={<Avatar name={c.name} />} title={c.name} sub={c.phone ? 'Mande os parabéns' : 'Aniversário hoje'} action={c.phone ? <WhatsAppButton compact phone={c.phone} text={waTemplates.birthday(db, c)} /> : undefined} />
             ))}
           </List>
         </Section>

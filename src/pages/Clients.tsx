@@ -4,7 +4,7 @@ import { Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { exec, nowISO, useDb } from '@/data/store'
 import { normalizePhone } from '@/domain/agenda'
-import { dueForReturn, inactiveClients, lastVisits, upsertClient } from '@/domain/clients'
+import { dueForReturn, inactiveClients, lastVisits, matchesClientSearch, upsertClient } from '@/domain/clients'
 import { brDate, dateKey, dayLabel } from '@/domain/time'
 import type { Client } from '@/domain/types'
 import { attempt, Avatar, Badge, Button, Empty, Field, IconButton, Input, List, PageHeader, Row, Segmented, Sheet, Textarea, Toggle } from '@/ui/kit'
@@ -30,7 +30,7 @@ export function ClientForm({ client, onClose }: { client?: Client; onClose: () =
   return (
     <Sheet title={client ? 'Editar cliente' : 'Novo cliente'} onClose={onClose} footer={<Button variant="primary" block onClick={save}>Salvar</Button>}>
       <Field label="Nome"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="Celular com DDD"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+      <Field label="Celular com DDD (opcional)"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
       <Field label="E-mail" hint="Usado para confirmações e lembretes."><Input inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /><EmailFix email={email} onFix={setEmail} /></Field>
       <Field label="Data de nascimento" hint={!birthDate && client?.birthday && !client.birthDate ? `${client.birthday.slice(3)}/${client.birthday.slice(0, 2)} (sem ano)` : undefined}><Input type="date" autoComplete="bday" min="1900-01-01" max={dateKey(nowISO())} value={birthDate} onChange={(e) => setBirthDate(e.target.value)} /></Field>
       {!client && (
@@ -55,9 +55,7 @@ export default function ClientsPage() {
   const inactive = useMemo(() => inactiveClients(db, now), [db]) // eslint-disable-line react-hooks/exhaustive-deps
   const returning = useMemo(() => dueForReturn(db, now), [db]) // eslint-disable-line react-hooks/exhaustive-deps
   const subs = useMemo(() => new Set(db.subscriptions.filter((s) => s.status === 'active').map((s) => s.clientId)), [db])
-  const term = q.trim().toLowerCase()
-  const digits = term.replace(/\D/g, '')
-  const match = (c: Client) => !term || c.name.toLowerCase().includes(term) || (digits.length > 2 && c.phone.includes(digits))
+  const match = (c: Client) => matchesClientSearch(c, q)
 
   const rows =
     tab === 'all'
@@ -94,7 +92,7 @@ export default function ClientsPage() {
       </div>
       <div className="px-4 pt-3">
         {rows.length === 0 ? (
-          <Empty title="Ninguém por aqui" sub={term ? 'Tente outro nome ou celular.' : 'Esta lista está vazia.'} />
+          <Empty title="Ninguém por aqui" sub={q.trim() ? 'Tente outro nome ou celular.' : 'Esta lista está vazia.'} />
         ) : (
           <List>
             {rows.map(({ c, sub, days }) => (
@@ -105,7 +103,7 @@ export default function ClientsPage() {
                 title={c.name}
                 sub={sub}
                 right={subs.has(c.id) ? <Badge tone="brass">Clube</Badge> : c.rewards > 0 ? <Badge tone="ok">Prêmio</Badge> : undefined}
-                action={tab !== 'all' ? <WhatsAppButton compact phone={c.phone} text={waTemplates.comeBack(db, c, days)} /> : undefined}
+                action={tab !== 'all' && c.phone ? <WhatsAppButton compact phone={c.phone} text={waTemplates.comeBack(db, c, days)} /> : undefined}
               />
             ))}
           </List>

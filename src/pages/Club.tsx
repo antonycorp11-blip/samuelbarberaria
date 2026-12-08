@@ -253,7 +253,7 @@ export default function ClubPage() {
                     title={nameOf(c.subscriptionId)}
                     sub={`Vence ${brDate(c.dueDate)} · ${formatBRL(c.amountCents)}`}
                     onClick={() => setChargeId(c.id)}
-                    action={client ? <WhatsAppButton compact phone={client.phone} text={waTemplates.charge(db, client, c.amountCents)} /> : undefined}
+                    action={client?.phone ? <WhatsAppButton compact phone={client.phone} text={waTemplates.charge(db, client, c.amountCents)} /> : undefined}
                   />
                 )
               })}

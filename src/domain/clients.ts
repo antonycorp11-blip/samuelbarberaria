@@ -18,6 +18,17 @@ export function ageOn(birthDate: string, today: DateKey): number {
   return age
 }
 
+/** Busca por nome sem acentos ou por pelo menos três dígitos do celular. */
+export function matchesClientSearch(client: Client, query: string): boolean {
+  const term = query.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (!term) return true
+  const digits = query.replace(/\D/g, '')
+  const phoneDigits = digits.startsWith('55') && (query.trim().startsWith('+') || digits.length >= 12)
+    ? digits.slice(2) : digits
+  return client.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(term)
+    || (phoneDigits.length >= 3 && client.phone.includes(phoneDigits))
+}
+
 export const upsertClient: Command<
   { id?: ID; name: string; phone: string; email: string; birthDate?: string | null; birthday?: string | null; notes: string; marketingOptIn: boolean; referredBy?: ID | null },
   ID
@@ -26,11 +37,11 @@ export const upsertClient: Command<
   const phone = normalizePhone(i.phone)
   const email = i.email.trim().toLowerCase()
   if (i.name.trim().length < 2) fail('bad_name', 'Informe o nome do cliente.')
-  if (phone.length < 10 || phone.length > 11) fail('bad_phone', 'Informe um celular com DDD.')
+  if (phone && (phone.length < 10 || phone.length > 11)) fail('bad_phone', 'Informe um celular com DDD ou deixe vazio.')
   if (email && !isValidEmail(email)) fail('bad_email', 'E-mail inválido.')
   if (i.birthDate && !validBirthDate(i.birthDate, dateKey(ctx.now))) fail('bad_birthday', 'Data de nascimento inválida.')
   if (i.birthday && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(i.birthday)) fail('bad_birthday', 'Data de aniversário inválida.')
-  if (s.clients.some((c) => c.phone === phone && c.id !== i.id)) fail('duplicate', 'Já existe cliente com este celular.')
+  if (phone && s.clients.some((c) => c.phone === phone && c.id !== i.id)) fail('duplicate', 'Já existe cliente com este celular.')
   const previous = i.id ? must(d.clients.find((c) => c.id === i.id), 'Cliente') : undefined
   const birthDate = i.birthDate !== undefined ? i.birthDate : i.birthday !== undefined ? null : previous?.birthDate ?? null
   const birthday = birthDate ? birthDate.slice(5) : i.birthday !== undefined ? i.birthday : i.birthDate !== undefined ? null : previous?.birthday ?? null

@@ -32,14 +32,14 @@ export default function ClientDetailPage() {
           <Avatar name={client.name} size={56} />
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-display text-2xl font-semibold">{client.name}</h1>
-            <p className="tnum truncate text-sm text-muted">{client.phone}{client.email ? ` · ${client.email}` : ''}</p>
+            <p className="tnum truncate text-sm text-muted">{client.phone || 'Sem celular'}{client.email ? ` · ${client.email}` : ''}</p>
           </div>
           <IconButton label="Editar cliente" onClick={() => setEditing(true)}><Pencil size={18} /></IconButton>
         </div>
         {client.notes && <p className="mt-3 rounded-xl bg-warn/10 p-3 text-sm text-warn">{client.notes}</p>}
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className={cx('mt-3 grid gap-2', client.phone && 'grid-cols-2')}>
           <Button variant="primary" onClick={() => setBooking(true)}><CalendarPlus size={19} /> Agendar</Button>
-          <WhatsAppButton phone={client.phone} text={stats.lastVisit && stats.expectedReturn && stats.expectedReturn <= dateKey(nowISO()) ? waTemplates.comeBack(db, client) : waTemplates.generic(db, client)}>WhatsApp</WhatsAppButton>
+          {client.phone && <WhatsAppButton phone={client.phone} text={stats.lastVisit && stats.expectedReturn && stats.expectedReturn <= dateKey(nowISO()) ? waTemplates.comeBack(db, client) : waTemplates.generic(db, client)}>WhatsApp</WhatsAppButton>}
         </div>
       </header>
 

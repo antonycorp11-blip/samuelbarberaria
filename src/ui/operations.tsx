@@ -13,7 +13,7 @@ import {
   addToWaitlist, availableSlots, cancelAppointment, canTransition, createAppointment, createBlock, durationOf, findFitIns,
   priceOf, rescheduleAppointment, setAppointmentStatus,
 } from '@/domain/agenda'
-import { upsertClient } from '@/domain/clients'
+import { matchesClientSearch, upsertClient } from '@/domain/clients'
 import { DomainError } from '@/domain/errors'
 import { METHOD_LABEL } from '@/domain/finance'
 import { formatBRL } from '@/domain/money'
@@ -44,21 +44,36 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
+  const [error, setError] = useState('')
   const selected = db.clients.find((c) => c.id === value)
-  const term = q.trim().toLowerCase()
-  const digits = term.replace(/\D/g, '')
-  // Quem marcou por último aparece primeiro: na maioria das vezes é um desses.
+  const term = q.trim()
+  // Prioriza quem marcou recentemente e completa com os últimos cadastros.
   const recent = useMemo(() => {
     const seen = new Set<ID>()
     for (const a of [...db.appointments].sort((x, y) => y.createdAt.localeCompare(x.createdAt))) {
       seen.add(a.clientId)
       if (seen.size >= 6) break
     }
+    for (const c of [...db.clients].sort((x, y) => y.createdAt.localeCompare(x.createdAt))) {
+      seen.add(c.id)
+      if (seen.size >= 10) break
+    }
     return [...seen].map((id) => db.clients.find((c) => c.id === id)).filter((c) => c !== undefined)
   }, [db.appointments, db.clients])
   const results = term
-    ? db.clients.filter((c) => c.name.toLowerCase().includes(term) || (digits.length >= 3 && c.phone.includes(digits))).slice(0, 5)
+    ? db.clients.filter((c) => matchesClientSearch(c, term)).slice(0, 10)
     : []
+
+  const saveClient = () => {
+    setError('')
+    try {
+      const id = exec(upsertClient, { name, phone, email, birthday: null, notes: '', marketingOptIn: false })
+      onChange(id)
+      setAdding(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível salvar o cliente.')
+    }
+  }
 
   if (selected) {
     return (
@@ -72,22 +87,13 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
   if (adding) {
     return (
       <div className="space-y-2 rounded-xl bg-raised p-3">
-        <Input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <Input placeholder="Celular com DDD" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <Input placeholder="E-mail (para lembretes)" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /><EmailFix email={email} onFix={setEmail} />
+        <Input placeholder="Nome" value={name} onChange={(e) => { setName(e.target.value); setError('') }} autoFocus />
+        <Input placeholder="Celular com DDD (opcional)" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setError('') }} />
+        <Input placeholder="E-mail (para lembretes)" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => { setEmail(e.target.value); setError('') }} /><EmailFix email={email} onFix={setEmail} />
+        {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="ghost" onClick={() => setAdding(false)}>Voltar</Button>
-          <Button
-            variant="primary"
-            onClick={() =>
-              attempt(() => {
-                onChange(exec(upsertClient, { name, phone, email, birthday: null, notes: '', marketingOptIn: false }))
-                setAdding(false)
-              })
-            }
-          >
-            Salvar
-          </Button>
+          <Button variant="ghost" onClick={() => { setAdding(false); setError('') }}>Voltar</Button>
+          <Button variant="primary" onClick={saveClient}>Salvar</Button>
         </div>
       </div>
     )
@@ -101,18 +107,24 @@ export function ClientPicker({ value, onChange }: { value: ID | null; onChange: 
       {!term && recent.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {recent.map((c) => (
-            <button key={c.id} type="button" onClick={() => onChange(c.id)} className="min-h-10 rounded-xl bg-raised px-3 text-sm font-semibold active:brightness-125">
+            <button key={c.id} type="button" onClick={() => onChange(c.id)} className="min-h-11 rounded-xl bg-raised px-3 text-sm font-semibold active:brightness-125">
               {c.name.split(' ').slice(0, 2).join(' ')}
             </button>
           ))}
         </div>
       )}
+      {term && results.length === 0 && <p className="rounded-xl bg-raised p-3 text-sm text-muted">Nenhum cliente encontrado</p>}
       {results.length > 0 && (
         <div className="divide-y divide-line/70 overflow-hidden rounded-xl bg-raised">
-          {results.map((c) => <Row key={c.id} title={c.name} sub={c.phone} onClick={() => onChange(c.id)} />)}
+          {results.map((c) => (
+            <button key={c.id} type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => onChange(c.id)} className="flex min-h-14 w-full flex-col justify-center px-3.5 py-2.5 text-left active:bg-surface">
+              <span className="truncate text-[15px] font-semibold">{c.name}</span>
+              {c.phone && <span className="truncate text-[13px] text-muted">{c.phone}</span>}
+            </button>
+          ))}
         </div>
       )}
-      <Button variant="link" className="min-h-10 px-1" onClick={() => { setAdding(true); setName(/\d/.test(q) ? '' : q) }}>
+      <Button variant="link" className="min-h-11 px-1" onClick={() => { setAdding(true); setName(/\d/.test(q) ? '' : q.trim()); setError('') }}>
         <UserPlus size={17} /> Cadastrar novo cliente
       </Button>
     </div>
@@ -203,9 +215,15 @@ export function BookingSheet({ onClose, initial }: {
     setServiceIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
   }
 
-  const canSave = clientId && barberId && serviceIds.length > 0 && start && (fitIn
+  const validSlot = start && (fitIn
     ? [...recentFits, ...fits].some((f) => f.barberId === barberId && f.start === start)
     : slots.includes(start))
+  const canSave = Boolean(clientId && barberId && serviceIds.length > 0 && validSlot)
+  const saveLabel = serviceIds.length === 0 ? 'Escolha o serviço'
+    : !barberId ? 'Escolha o profissional'
+      : !validSlot ? 'Escolha um horário'
+        : !clientId ? 'Escolha o cliente'
+          : `${start && start < now ? 'Registrar' : 'Marcar'} às ${timeOf(start as ISO)} · ${formatBRL(priceOf(db, serviceIds))}`
   const save = () =>
     attempt(() => {
       exec(createAppointment, {
@@ -220,8 +238,7 @@ export function BookingSheet({ onClose, initial }: {
       onClose={onClose}
       footer={
         <Button variant="primary" block disabled={!canSave} onClick={save}>
-          {start ? `${start < now ? 'Registrar' : 'Marcar'} às ${timeOf(start)}` : 'Escolha um horário'}
-          {serviceIds.length > 0 && ` · ${formatBRL(priceOf(db, serviceIds))}`}
+          {saveLabel}
         </Button>
       }
     >
@@ -348,7 +365,7 @@ export function AppointmentSheet({ id, onClose }: { id: ID; onClose: () => void 
         {a.notes && <p className="mt-2 text-sm text-muted">{a.notes}</p>}
         {client?.notes && <p className="mt-2 text-sm text-warn">{client.notes}</p>}
       </div>
-      {client && (
+      {client?.phone && (
         <WhatsAppButton
           className="w-full"
           phone={client.phone}

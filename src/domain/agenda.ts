@@ -349,7 +349,7 @@ export const bookOnline: Command<
       notes: '',
       marketingOptIn: i.marketingOptIn,
       // Quem indicou: só conta para cliente novo e quando o celular é de outro cliente cadastrado.
-      referredBy: (i.referrerPhone && d.clients.find((c) => c.phone === normalizePhone(i.referrerPhone as string))?.id) || null,
+      referredBy: (i.referrerPhone && normalizePhone(i.referrerPhone).length >= 10 && d.clients.find((c) => c.phone === normalizePhone(i.referrerPhone as string))?.id) || null,
       stamps: 0,
       rewards: 0,
       createdAt: ctx.now,
