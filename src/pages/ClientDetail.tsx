@@ -3,11 +3,11 @@ import { WhatsAppButton } from '@/ui/whatsapp'
 import { CalendarPlus, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { nowISO, useDb } from '@/data/store'
+import { api, nowISO, useActor, useDb } from '@/data/store'
 import { clientStats } from '@/domain/clients'
 import { formatBRL } from '@/domain/money'
 import { brDate, dateKey, timeOf } from '@/domain/time'
-import { Avatar, Badge, Button, Card, cx, Empty, IconButton, List, Row, Section, Stat } from '@/ui/kit'
+import { Avatar, Badge, Button, Card, ConfirmSheet, cx, Empty, IconButton, List, Row, Section, Stat, toast } from '@/ui/kit'
 import { BookingSheet } from '@/ui/operations'
 import { ClientForm } from './Clients'
 
@@ -16,6 +16,8 @@ export default function ClientDetailPage() {
   const db = useDb()
   const [editing, setEditing] = useState(false)
   const [booking, setBooking] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const actor = useActor()
   const client = db.clients.find((c) => c.id === id)
   if (!client) return <div className="p-4"><Empty title="Cliente não encontrado" action={<Link to="/clientes" className="font-bold text-brass">Voltar</Link>} /></div>
 
@@ -102,6 +104,25 @@ export default function ClientDetailPage() {
         )}
       </Section>
 
+      {actor.role === 'owner' && (
+        <div className="px-4 pt-6 text-center">
+          <button type="button" onClick={() => setResetting(true)} className="min-h-11 px-4 text-sm font-semibold text-muted">Cliente esqueceu a senha do app</button>
+        </div>
+      )}
+      {resetting && (
+        <ConfirmSheet
+          title="Liberar nova senha?"
+          text={`${client.name} vai poder criar a conta de novo no app, com outra senha. O cadastro e o histórico não mudam.`}
+          confirm="Liberar"
+          onClose={() => setResetting(false)}
+          onConfirm={() => {
+            setResetting(false)
+            api<{ removed: boolean }>('/api/client-access/remove', { method: 'POST', body: JSON.stringify({ clientId: client.id }) })
+              .then((r) => (r.removed ? toast.ok('Pronto. Peça para o cliente tocar em Criar minha conta.') : toast.bad('Este cliente ainda não criou conta no app.')))
+              .catch((e: unknown) => toast.bad(e instanceof Error ? e.message : 'Não foi possível liberar.'))
+          }}
+        />
+      )}
       {editing && <ClientForm client={client} onClose={() => setEditing(false)} />}
       {booking && <BookingSheet initial={{ clientId: client.id }} onClose={() => setBooking(false)} />}
     </>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { report, reportsRemaining, resetReportsForTest } from '../src/integrations/diagnostics'
+import { isBackgroundNoise, report, reportsRemaining, resetReportsForTest } from '../src/integrations/diagnostics'
 
 describe('diagnóstico remoto', () => {
   afterEach(() => {
@@ -33,5 +33,13 @@ describe('diagnóstico remoto', () => {
     await report('toque', { alvo: 'button' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[1]?.headers?.Authorization).toBeUndefined()
+  })
+
+  it('interrupção do OneSignal e do iPhone em segundo plano não vira tela de erro', () => {
+    const onesignal = Object.assign(new Error('Fetch is aborted'), { stack: 'json@[native code]\nM@https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.es6.js:1:3116' })
+    expect(isBackgroundNoise(onesignal)).toBe(true)
+    expect(isBackgroundNoise(new Error('An internal error was encountered in the Indexed Database server'))).toBe(true)
+    expect(isBackgroundNoise(new TypeError("undefined is not an object (evaluating 'a.b')"))).toBe(false)
+    expect(isBackgroundNoise(undefined)).toBe(false)
   })
 })

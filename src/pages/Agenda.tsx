@@ -7,7 +7,7 @@ import { occupancy } from '@/domain/reports'
 import { addDays, dateKey, dayLabel, minutesOf, startOfWeek, timeFromMinutes, timeOf, toISO, weekdayLabel } from '@/domain/time'
 import type { DateKey, DbState, ID, ISO } from '@/domain/types'
 import { AlertsBell } from '@/ui/alerts'
-import { attempt, Badge, Button, Card, Chips, ConfirmSheet, cx, Empty, IconButton, List, Meter, PageHeader, Row, Section, Segmented } from '@/ui/kit'
+import { attempt, Badge, Button, Card, Chips, ConfirmSheet, cx, IconButton, List, Meter, PageHeader, Row, Section, Segmented } from '@/ui/kit'
 import { AppointmentSheet, BlockSheet, BookingSheet, STATUS_LABEL } from '@/ui/operations'
 
 const PX = 1.25
@@ -22,8 +22,14 @@ const TONE: Record<string, string> = {
 
 function dayRange(db: DbState, date: DateKey) {
   const windows = db.barbers.filter((b) => b.active).map((b) => workWindow(db, b, date)).filter((w) => w !== null)
-  if (windows.length === 0) return { open: 9 * 60, close: 18 * 60, closed: true }
-  return { open: Math.min(...windows.map((w) => w.open)), close: Math.max(...windows.map((w) => w.close)), closed: false }
+  const appts = appointmentsOn(db, date).filter((a) => a.status !== 'cancelled')
+  const open = windows.length ? Math.min(...windows.map((w) => w.open)) : 9 * 60
+  const close = windows.length ? Math.max(...windows.map((w) => w.close)) : 18 * 60
+  return {
+    open: Math.min(open, ...appts.map((a) => Math.floor(minutesOf(timeOf(a.start)) / 60) * 60)),
+    close: Math.max(close, ...appts.map((a) => Math.ceil(minutesOf(timeOf(a.end)) / 60) * 60)),
+    closed: windows.length === 0,
+  }
 }
 
 function DayGrid({ date, barberIds, onOpen, onEmpty, onBlock }: {
@@ -45,11 +51,11 @@ function DayGrid({ date, barberIds, onOpen, onEmpty, onBlock }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date])
 
-  if (closed) return <div className="px-4 pt-3"><Empty title="Barbearia fechada" sub="Ninguém atende neste dia." /></div>
-
   const barbers = barberIds.map((id) => db.barbers.find((b) => b.id === id)).filter((b) => b !== undefined)
 
   return (
+    <>
+    {closed && <p className="mx-4 mt-3 rounded-xl bg-warn/10 p-3 text-sm text-warn">Fechado neste dia. Toque num horário para marcar mesmo assim.</p>}
     <div ref={scroller} className="mt-2 overflow-y-auto overscroll-contain px-2" style={{ height: 'max(340px, calc(100dvh - 310px))' }}>
       {barbers.length > 1 && (
         <div className="sticky top-0 z-10 flex bg-bg py-1.5 pl-10">
@@ -76,9 +82,8 @@ function DayGrid({ date, barberIds, onOpen, onEmpty, onBlock }: {
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect()
                   const minute = open + (e.clientY - rect.top) / PX
-                  const slotOpen = win?.open ?? open
                   const step = db.settings.slotMinutes
-                  onEmpty(b.id, timeFromMinutes(Math.max(slotOpen, slotOpen + Math.floor((minute - slotOpen) / step) * step)))
+                  onEmpty(b.id, timeFromMinutes(Math.min(close - step, Math.max(open, open + Math.floor((minute - open) / step) * step))))
                 }}
               >
                 {!win && <div className="hatch absolute inset-0 rounded-lg" />}
@@ -125,6 +130,7 @@ function DayGrid({ date, barberIds, onOpen, onEmpty, onBlock }: {
         </div>
       </div>
     </div>
+    </>
   )
 }
 

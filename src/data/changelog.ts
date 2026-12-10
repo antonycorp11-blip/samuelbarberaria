@@ -8,6 +8,18 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-09-agenda-livre',
+    date: '2026-12-09',
+    title: 'Agenda livre e conta do cliente com senha',
+    items: [
+      'Você e a equipe podem marcar qualquer dia e qualquer hora, mesmo fechado, na folga ou fora do horário. Use “Outro horário”. O app só não deixa dois clientes ao mesmo tempo com o mesmo profissional.',
+      'O cliente agora entra no app com e-mail e senha, sem precisar confirmar o e-mail. Esqueceu a senha? Abra a ficha dele e toque em “Cliente esqueceu a senha do app”.',
+      'O preço especial do 1º mês saiu dos planos: a primeira mensalidade já vem no valor normal.',
+      'O aviso de erro das notificações ao abrir o app não aparece mais.',
+      'Pix Automático revisado: se o cliente pagar um Pix de uma tentativa antiga, a assinatura é ativada do mesmo jeito.',
+    ],
+  },
+  {
     id: '2026-12-08-painel-falhas',
     date: '2026-12-08',
     title: 'Aviso de falha com detalhes',

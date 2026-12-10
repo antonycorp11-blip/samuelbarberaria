@@ -89,6 +89,12 @@ export function supabaseDb(url: string, key: string, secret: string) {
     },
     login: (email: string, password: string) =>
       rpc<{ role?: 'owner' | 'barber'; barberId?: string | null; name?: string; email?: string; locked?: boolean } | null>('barbearia_login', { p_email: email, p_password: password }),
+    /** Conta do cliente. Sem clientId, só confere se o e-mail e a senha servem. */
+    clientRegister: (email: string, password: string, clientId: string | null) =>
+      rpc<null>('barbearia_client_register', { p_email: email, p_password: password, p_client_id: clientId }),
+    clientLogin: (email: string, password: string) =>
+      rpc<{ clientId?: string; locked?: boolean } | null>('barbearia_client_login', { p_email: email, p_password: password }),
+    clientRemove: (clientId: string) => rpc<boolean>('barbearia_client_remove', { p_client_id: clientId }),
     log: (kind: string, data: unknown) => rpc<null>('barbearia_log', { p_kind: kind, p_data: data }),
   }
 }

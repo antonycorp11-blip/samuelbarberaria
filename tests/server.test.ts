@@ -3,6 +3,7 @@ import { commandName } from '../src/domain/commands'
 import { createAppointment, onlineSlots } from '../src/domain/agenda'
 import { upsertClient } from '../src/domain/clients'
 import { run, type Ctx } from '../src/domain/engine'
+import { DomainError } from '../src/domain/errors'
 import { claimMessages, pickOutbox, settleMessage } from '../src/domain/outbox'
 import { checkout } from '../src/domain/sales'
 import { applyChanges, diffState, viewFor, type Change } from '../src/domain/sync'
@@ -43,6 +44,20 @@ class FakeDb implements StoreDb {
   staffInfo = async (email: string) => {
     const s = this.staff.get(email)
     return s ? { role: s.role as 'owner' | 'barber', name: s.name } : null
+  }
+  clients = new Map<string, { password: string; clientId: string }>()
+  clientRegister = async (email: string, password: string, clientId: string | null) => {
+    if (this.clients.has(email.trim().toLowerCase())) throw new DomainError('rejected', 'Este e-mail já tem conta.')
+    if (clientId) this.clients.set(email.trim().toLowerCase(), { password, clientId })
+    return null
+  }
+  clientLogin = async (email: string, password: string) => {
+    const c = this.clients.get(email.trim().toLowerCase())
+    return c && c.password === password ? { clientId: c.clientId } : null
+  }
+  clientRemove = async (clientId: string) => {
+    const found = [...this.clients].find(([, c]) => c.clientId === clientId)
+    return found ? this.clients.delete(found[0]) : false
   }
   login = async (email: string, password: string) => {
     const s = this.staff.get(email)
@@ -373,7 +388,7 @@ describe('servidor como autoridade', () => {
     expect(st.clients.find((c) => c.name === 'Indicado')!.referredBy).toBe(indicador.id)
   })
 
-  it('área do cliente: conta lembrada após agendar, login por celular e nascimento, só os próprios dados', async () => {
+  it('área do cliente: conta lembrada após agendar, login por e-mail e senha, só os próprios dados', async () => {
     const pub = (await s.call('/api/public/state')).data as DbState
     const slot = nextOpenSlot(pub)
     const base = { serviceIds: [pub.services[0]!.id], barberId: slot.barberId, start: slot.start }
@@ -391,11 +406,18 @@ describe('servidor como autoridade', () => {
     expect((await s.call(`/api/public/client/me?id=${account.id}&t=${account.t}`)).data.upcoming).toHaveLength(0)
     // Token de outro cliente ou inventado não abre nada.
     expect((await s.call(`/api/public/client/me?id=${account.id}&t=${'0'.repeat(32)}`)).status).toBe(403)
-    // Login em outro celular: precisa do celular e da data certa.
-    expect((await s.call('/api/public/client/login', { body: { phone: '(11) 97777-1111', birthDate: '1992-05-11' } })).status).toBe(404)
-    const login = await s.call('/api/public/client/login', { body: { phone: '+55 (11) 97777-1111', birthDate: '1992-05-10' } })
-    expect(login.status).toBe(200)
-    expect(login.data).toMatchObject({ id: account.id, t: account.t })
+    // Outro celular: cria a conta com e-mail e senha, sem confirmação, e cai no mesmo cadastro.
+    const signup = { name: 'Carlos', phone: '+55 (11) 97777-1111', birthDate: '1992-05-10', email: 'Carlos@Teste.com', password: 'segredo1' }
+    expect((await s.call('/api/public/client/register', { body: { ...signup, birthDate: '1992-05-11' } })).status).toBe(422)
+    expect((await s.call('/api/public/client/register', { body: signup })).data).toMatchObject({ id: account.id, t: account.t })
+    expect((await s.call('/api/public/client/register', { body: signup })).status).toBe(422)
+    expect((await s.call('/api/public/client/login', { body: { email: 'carlos@teste.com', password: 'errada' } })).status).toBe(401)
+    expect((await s.call('/api/public/client/login', { body: { email: 'carlos@teste.com', password: 'segredo1' } })).data).toMatchObject({ id: account.id, t: account.t })
+    // Página antiga, e o dono liberando uma senha nova.
+    expect((await s.call('/api/public/client/login', { body: { phone: '11977771111', birthDate: '1992-05-10' } })).status).toBe(400)
+    expect((await s.call('/api/client-access/remove', { body: { clientId: account.id } })).status).toBe(401)
+    expect((await s.call('/api/client-access/remove', { token, body: { clientId: account.id } })).data.removed).toBe(true)
+    expect((await s.call('/api/public/client/register', { body: { ...signup, password: 'novasenha' } })).status).toBe(200)
     expect((await s.call('/api/public/client/login', { body: { phone: 1 } })).status).toBe(400)
   })
 
@@ -1004,6 +1026,20 @@ describe('clube no Pix Automático', () => {
     expect(await s.webhook(refused)).toBe(200)
     await s.webhook(asaasWebhook('PIX_AUTOMATIC_RECURRING_PAYMENT_INSTRUCTION_REFUSED', { paymentInstruction: { id: 'ins_1', authorization: { id: 'auth_1' } } }))
     expect(s.pushes.filter((p) => p.includes('recusou o débito')).length).toBe(1)
+  })
+
+  it('pagar o QR de uma tentativa antiga ativa essa assinatura e descarta a nova', async () => {
+    const { s, owner, subscribe, payPix } = await withPix()
+    await subscribe()
+    await subscribe()
+    await payPix('pay_1')
+    const subs = (await s.state(owner)).subscriptions
+    expect(subs.find((x) => x.gateway?.externalId === 'sub_1')?.status).toBe('active')
+    expect(subs.find((x) => x.gateway?.externalId === 'sub_2')?.status).toBe('cancelled')
+    // A segunda também foi paga: entra no caixa e a equipe é avisada.
+    await payPix('pay_2')
+    expect((await s.state(owner)).subscriptions.filter((x) => x.status === 'active')).toHaveLength(1)
+    expect(s.pushes.some((p) => p.includes('assinatura já cancelada'))).toBe(true)
   })
 
   it('quem desistiu do Pix sai do Asaas também, uma vez só', async () => {

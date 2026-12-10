@@ -54,23 +54,28 @@ describe('agendamento', () => {
     expect(slots).toContain(toISO('2026-03-02', '09:45'))
   })
 
-  it('bloqueia dia fechado, fora do horário e serviço que passa do fechamento', () => {
+  it('equipe marca em folga, dia fechado, fora do horário e além da janela online', () => {
     const { w, ana, cut, joao } = setup()
     const base = { clientId: joao, barberId: ana, serviceIds: [cut] }
-    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-01', '10:00') })).toThrow(/não atende/)
-    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-08', '10:00') })).toThrow(/não atende/)
-    expect(() => w.do(createAppointment, { ...base, start: at('08:00') })).toThrow(/Fora do horário/)
-    expect(() => w.do(createAppointment, { ...base, start: at('19:45') })).toThrow(/Fora do horário/)
+    const b = w.state.barbers.find((x) => x.id === ana)!
+    w.do(upsertBarber, { ...b, daysOff: [0, 2] })
+    w.do((d) => { d.settings.hours[1] = null }, undefined)
+    for (const start of [at('10:00'), toISO('2026-03-08', '10:00'), toISO('2026-03-09', '10:00'),
+      toISO('2026-03-04', '08:00'), toISO('2026-03-04', '19:45'), toISO('2026-03-30', '10:00')]) {
+      expect(w.do(createAppointment, { ...base, start }).start).toBe(start)
+    }
+    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-04', '23:30') })).toThrow(/mesmo dia/)
+    expect(() => w.do(createAppointment, { ...base, start: toISO('2026-03-04', '23:45') })).toThrow(/mesmo dia/)
   })
 
-  it('respeita intervalo do barbeiro e bloqueio', () => {
+  it('equipe marca no intervalo e sobre bloqueio, sem mudar os horários sugeridos', () => {
     const { w, ana, cut, joao } = setup()
     const b = w.state.barbers.find((x) => x.id === ana)!
     w.do(upsertBarber, { ...b, breakStart: '12:00', breakEnd: '13:00' })
     const base = { clientId: joao, barberId: ana, serviceIds: [cut] }
-    expect(() => w.do(createAppointment, { ...base, start: at('11:45') })).toThrow(/intervalo/)
+    w.do(createAppointment, { ...base, start: at('11:45') })
     w.do(createBlock, { barberId: ana, start: at('15:00'), end: at('16:00'), reason: 'Médico' })
-    expect(() => w.do(createAppointment, { ...base, start: at('15:30') })).toThrow(/Médico/)
+    w.do(createAppointment, { ...base, start: at('15:30') })
     expect(availableSlots(w.state, ana, '2026-03-03', 30, w.now).map(timeOf)).not.toContain('15:00')
   })
 
@@ -105,6 +110,11 @@ describe('agendamento', () => {
     w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: at('10:15') })
     expect(() => w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: at('10:45') })).toThrow()
     expect(() => w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: toISO('2026-03-01', '10:00') })).toThrow(/passado/)
+    w.do(createBlock, { barberId: ana, start: at('16:00'), end: at('17:00'), reason: 'Médico' })
+    w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: at('16:15') })
+    expect(w.state.appointments.find((x) => x.id === a.id)?.start).toBe(at('16:15'))
+    w.do(rescheduleAppointment, { id: a.id, barberId: ana, start: toISO('2026-03-08', '08:00') })
+    expect(w.state.appointments.find((x) => x.id === a.id)?.start).toBe(toISO('2026-03-08', '08:00'))
   })
 
   it('não permite status inválido', () => {
@@ -150,7 +160,7 @@ describe('agendamento online', () => {
     const { w, ana, cut, joao } = setup()
     const client = w.state.clients.find((c) => c.id === joao)!
     w.do(upsertClient, { ...client, birthday: '04-20' })
-    const input = { ...data, phone: client.phone, serviceIds: [cut], barberId: ana }
+    const input = { ...data, phone: client.phone, email: client.email, serviceIds: [cut], barberId: ana }
     w.do(bookOnline, { ...input, birthDate: '1988-05-10', start: at('10:00') })
     expect(w.state.clients.find((c) => c.id === joao)).toMatchObject({ birthDate: '1988-05-10', birthday: '05-10' })
     w.do(bookOnline, { ...input, birthDate: '2000-06-11', start: at('11:00') })
@@ -162,6 +172,27 @@ describe('agendamento online', () => {
     const base = { ...data, serviceIds: [cut], barberId: ana }
     expect(() => w.do(bookOnline, { ...base, start: toISO('2026-03-02', '09:30') })).toThrow(/disponível/)
     expect(() => w.do(bookOnline, { ...base, start: toISO('2026-06-02', '10:00') })).toThrow(/abriu/)
+  })
+
+  it('continua recusando folga, fechamento, horário externo, intervalo e bloqueio', () => {
+    const { w, ana, cut } = setup()
+    const b = w.state.barbers.find((x) => x.id === ana)!
+    w.do(upsertBarber, { ...b, daysOff: [0, 2], breakStart: '12:00', breakEnd: '13:00' })
+    w.do((d) => { d.settings.hours[1] = null }, undefined)
+    w.do(createBlock, { barberId: ana, start: toISO('2026-03-04', '15:00'), end: toISO('2026-03-04', '16:00'), reason: 'Médico' })
+    const base = { ...data, serviceIds: [cut], barberId: ana }
+    for (const [start, message] of [
+      [at('10:00'), /não atende/],
+      [toISO('2026-03-08', '10:00'), /não atende/],
+      [toISO('2026-03-09', '10:00'), /não atende/],
+      [toISO('2026-03-04', '08:00'), /Fora do horário/],
+      [toISO('2026-03-04', '19:45'), /Fora do horário/],
+      [toISO('2026-03-04', '11:45'), /intervalo/],
+      [toISO('2026-03-04', '15:30'), /Médico/],
+    ] as const) {
+      expect(() => w.do(bookOnline, { ...base, start })).toThrow(message)
+    }
+    expect(w.state.appointments).toHaveLength(0)
   })
 
   it('segundo cliente no mesmo instante perde a corrida sem criar cadastro solto', () => {

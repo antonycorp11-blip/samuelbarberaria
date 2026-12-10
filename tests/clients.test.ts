@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bookOnline, createAppointment } from '../src/domain/agenda'
-import { findClientForLogin } from '../src/domain/clientArea'
+import { registerClient } from '../src/domain/clientArea'
 import { matchesClientSearch, upsertClient } from '../src/domain/clients'
 import { toISO } from '../src/domain/time'
 import { setup } from './helpers'
@@ -18,7 +18,7 @@ describe('cadastro de cliente pela equipe', () => {
       clientId: id, barberId: ana, serviceIds: [cut], start: toISO('2026-03-03', '10:00'),
     })
     expect(appointment.clientId).toBe(id)
-    expect(findClientForLogin(w.state, '', '1990-01-01')).toBeNull()
+    expect(() => w.do(registerClient, { name: 'Intruso', phone: '', email: 'x@teste.com', birthDate: '1990-01-01' })).toThrow(/celular/)
   })
 
   it('aceita dois clientes sem celular sem acusar duplicado', () => {

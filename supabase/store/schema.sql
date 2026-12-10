@@ -225,3 +225,77 @@ begin
     execute format('grant execute on function public.%s to anon', f);
   end loop;
 end $$;
+
+-- Conta do cliente: e-mail e senha, sem confirmação por e-mail. Separada dos logins da equipe.
+create table barbearia.client_accounts (
+  email text primary key check (email = lower(email)),
+  client_id text not null unique,
+  password_hash text not null,
+  failed_attempts int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table barbearia.client_accounts enable row level security;
+
+-- Sem p_client_id só confere se dá para criar, antes de o cadastro nascer.
+create function public.barbearia_client_register(p_secret text, p_email text, p_password text, p_client_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform barbearia.check_secret(p_secret);
+  if length(p_password) < 6 or octet_length(p_password) > 72 then
+    raise exception 'A senha precisa ter de 6 a 72 caracteres.' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from barbearia.client_accounts where email = lower(trim(p_email))) then
+    raise exception 'Este e-mail já tem conta. Entre com a sua senha.' using errcode = 'P0001';
+  end if;
+  if p_client_id is null then
+    return;
+  end if;
+  insert into barbearia.client_accounts (email, client_id, password_hash)
+  values (lower(trim(p_email)), p_client_id, extensions.crypt(p_password, extensions.gen_salt('bf', 10)));
+exception when unique_violation then
+  raise exception 'Este celular já tem conta. Entre com o e-mail e a senha que você criou.' using errcode = 'P0001';
+end $$;
+
+create function public.barbearia_client_login(p_secret text, p_email text, p_password text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v barbearia.client_accounts;
+begin
+  perform barbearia.check_secret(p_secret);
+  select * into v from barbearia.client_accounts where email = lower(trim(p_email));
+  if not found then
+    return null;
+  end if;
+  if v.locked_until > now() then
+    return jsonb_build_object('locked', true);
+  end if;
+  if v.password_hash <> extensions.crypt(p_password, v.password_hash) then
+    update barbearia.client_accounts set
+      failed_attempts = case when failed_attempts >= 4 then 0 else failed_attempts + 1 end,
+      locked_until = case when failed_attempts >= 4 then now() + interval '15 minutes' else null end
+    where email = v.email;
+    return null;
+  end if;
+  update barbearia.client_accounts set failed_attempts = 0, locked_until = null where email = v.email;
+  return jsonb_build_object('clientId', v.client_id);
+end $$;
+
+-- Esqueceu a senha: o dono apaga o acesso e o cliente cria outra. O cadastro não muda.
+create function public.barbearia_client_remove(p_secret text, p_client_id text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  perform barbearia.check_secret(p_secret);
+  delete from barbearia.client_accounts where client_id = p_client_id;
+  return found;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'barbearia_client_register(text, text, text, text)', 'barbearia_client_login(text, text, text)', 'barbearia_client_remove(text, text)'
+  ] loop
+    execute format('revoke execute on function public.%s from public, authenticated', f);
+    execute format('grant execute on function public.%s to anon', f);
+  end loop;
+end $$;

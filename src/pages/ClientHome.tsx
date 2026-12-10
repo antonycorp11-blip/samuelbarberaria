@@ -6,6 +6,7 @@ import type { ClientArea, ClientAreaVisit } from '@/domain/clientArea'
 import { formatBRL } from '@/domain/money'
 import { brDate, dateKey, timeOf, weekdayLabel } from '@/domain/time'
 import { clientAccount, forgetClientAccount, saveClientAccount, useClientManifest, type ClientAccount } from '@/integrations/clientAccount'
+import { EmailFix } from '@/ui/emailFix'
 import { Badge, Button, Card, Field, Input, toast } from '@/ui/kit'
 
 type Area = Omit<ClientArea, 'upcoming'> & { upcoming: (ClientAreaVisit & { cancelT: string })[] }
@@ -38,15 +39,22 @@ function Header({ title, sub }: { title: string; sub?: string }) {
   )
 }
 
-/** Primeira vez neste celular: agendar, conhecer o clube ou entrar com celular e nascimento. */
+/** Primeira vez neste celular: agendar, conhecer o clube, entrar ou criar a conta. */
 function Welcome({ onEnter }: { onEnter: (a: ClientAccount) => void }) {
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [birthDate, setBirthDate] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const ready = email && password.length >= (creating ? 6 : 1) && (!creating || (name && phone && birthDate))
   const enter = async () => {
     setBusy(true)
     try {
-      onEnter(await api<ClientAccount>('/api/public/client/login', { method: 'POST', body: JSON.stringify({ phone, birthDate }) }))
+      onEnter(await api<ClientAccount>(`/api/public/client/${creating ? 'register' : 'login'}`, {
+        method: 'POST', body: JSON.stringify(creating ? { name, phone, birthDate, email, password } : { email, password }),
+      }))
     } catch (e) {
       toast.bad(e instanceof Error ? e.message : 'Não foi possível entrar.')
     }
@@ -63,14 +71,30 @@ function Welcome({ onEnter }: { onEnter: (a: ClientAccount) => void }) {
           <Crown size={18} className="text-brass" /> Conhecer o clube
         </a>
       </div>
-      <Card className="mx-4 mt-6 space-y-3 p-4">
-        <div>
-          <div className="font-bold">Já é cliente?</div>
-          <div className="text-sm text-muted">Entre com o celular e a data de nascimento que você usou ao agendar.</div>
-        </div>
-        <Field label="Celular com DDD"><Input autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-        <Field label="Data de nascimento"><Input type="date" autoComplete="bday" min="1900-01-01" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} /></Field>
-        <Button variant="primary" block disabled={busy || !phone || !birthDate} onClick={() => void enter()}>{busy ? 'Entrando…' : 'Entrar'}</Button>
+      <Card className="mx-4 mt-6 p-4">
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void enter() }}>
+          <div className="font-bold">{creating ? 'Criar minha conta' : 'Entrar na minha conta'}</div>
+          {creating && (
+            <>
+              <p className="text-sm text-muted">Já agendou com a gente? Use o mesmo celular e a mesma data de nascimento.</p>
+              <Field label="Nome"><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+              <Field label="Celular com DDD"><Input autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+              <Field label="Data de nascimento"><Input type="date" autoComplete="bday" min="1900-01-01" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} /></Field>
+            </>
+          )}
+          <Field label="E-mail">
+            <Input type="email" autoComplete={creating ? 'email' : 'username'} inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+            {creating && <EmailFix email={email} onFix={setEmail} />}
+          </Field>
+          <Field label="Senha" hint={creating ? 'Pelo menos 6 caracteres.' : undefined}>
+            <Input type="password" autoComplete={creating ? 'new-password' : 'current-password'} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Button type="submit" variant="primary" block disabled={busy || !ready}>{busy ? 'Aguarde…' : creating ? 'Criar conta e entrar' : 'Entrar'}</Button>
+        </form>
+        <button type="button" onClick={() => { setCreating(!creating); setPassword('') }} className="mt-2 min-h-11 w-full text-sm font-bold text-brass">
+          {creating ? 'Já tenho conta: entrar' : 'Primeira vez? Criar minha conta'}
+        </button>
+        {!creating && <p className="text-center text-xs text-muted">Esqueceu a senha? Fale com a barbearia para criar outra.</p>}
       </Card>
       <p className="mt-8 text-center">
         <Link to="/entrar" className="inline-block min-h-10 px-4 py-2 text-xs font-semibold text-muted">Acesso da equipe</Link>

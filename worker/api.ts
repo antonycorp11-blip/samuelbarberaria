@@ -2,7 +2,7 @@
 import { buildStarter } from '../src/data/starter'
 import { bookOnline, cancelAppointment, OCCUPYING } from '../src/domain/agenda'
 import { runAutomations } from '../src/domain/automations'
-import { clientAreaView, findClientForLogin } from '../src/domain/clientArea'
+import { clientAreaView, registerClient } from '../src/domain/clientArea'
 import { COMMANDS } from '../src/domain/commands'
 import { upsertBarber } from '../src/domain/team'
 import { SYSTEM_ACTOR, type Ctx } from '../src/domain/engine'
@@ -238,6 +238,7 @@ const LIMITED: Record<string, 'public' | 'auth'> = {
   '/api/public/club/subscribe': 'public',
   '/api/public/appointment/cancel': 'public',
   '/api/public/client/login': 'auth',
+  '/api/public/client/register': 'auth',
   '/api/auth/login': 'auth',
   '/api/auth/setup': 'auth',
   '/api/auth/reset': 'auth',
@@ -311,14 +312,33 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
   }
 
   if (path === '/api/public/client/login' && req.method === 'POST') {
-    const b = (await req.json().catch(() => null)) as { phone?: unknown; birthDate?: unknown } | null
-    if (typeof b?.phone !== 'string' || typeof b.birthDate !== 'string' || b.phone.length > 30 || b.birthDate.length > 10) {
+    const b = (await req.json().catch(() => null)) as { email?: unknown; password?: unknown } | null
+    // Página antiga guardada no celular, ainda com celular e nascimento.
+    if (b && b.email === undefined) return fail('Atualize a página para entrar com e-mail e senha.', 400)
+    if (typeof b?.email !== 'string' || typeof b.password !== 'string' || b.email.length > 200 || b.password.length > 200) {
+      return fail('Informe e-mail e senha.', 400)
+    }
+    const found = await db.clientLogin(b.email, b.password)
+    if (found?.locked) return fail('Muitas tentativas. Aguarde 15 minutos.', 429)
+    const client = found?.clientId ? (await store.current()).state.clients.find((c) => c.id === found.clientId) : undefined
+    if (!client) return fail('E-mail ou senha incorretos. Primeira vez aqui? Crie sua conta.', 401)
+    return json({ id: client.id, t: await signedToken('cliente', client.id, env), name: client.name })
+  }
+
+  if (path === '/api/public/client/register' && req.method === 'POST') {
+    const b = (await req.json().catch(() => null)) as Record<string, unknown> | null
+    if (
+      !b || typeof b.name !== 'string' || typeof b.phone !== 'string' || typeof b.email !== 'string' || typeof b.birthDate !== 'string' ||
+      typeof b.password !== 'string' || b.name.length > 100 || b.phone.length > 30 || b.email.length > 200 || b.birthDate.length > 10 || b.password.length > 200
+    ) {
       return fail('Dados inválidos.', 400)
     }
-    const { state } = await store.current()
-    const id = findClientForLogin(state, b.phone, b.birthDate)
-    if (!id) return fail('Não achamos um cadastro com esse celular e data de nascimento. Primeira vez? Agende um horário.', 404)
-    const client = state.clients.find((c) => c.id === id)
+    // Confere e-mail e senha antes, para uma tentativa recusada não deixar cadastro sobrando.
+    await db.clientRegister(b.email, b.password, null)
+    const id = await store.execute(registerClient, { name: b.name, phone: b.phone, email: b.email, birthDate: b.birthDate }, ctxFactory(PUBLIC_ACTOR))
+    await db.clientRegister(b.email, b.password, id)
+    deps.later(deliver(deps))
+    const client = (await store.current()).state.clients.find((c) => c.id === id)
     return json({ id, t: await signedToken('cliente', id, env), name: client?.name ?? '' })
   }
 
@@ -398,9 +418,15 @@ async function publicRoutes(path: string, req: Request, deps: Deps): Promise<Res
       })
       const automatic = remote.pixAutomaticAuthorizationMode === 'OPTIONAL'
       await store.execute(linkGateway, { subscriptionId: started.subscriptionId, externalId: remote.id, pixAutomatic: automatic ? 'offered' : 'off' }, systemCtx)
-      const first = (await pay.subscriptionPayments(remote.id)).data
+      const firstPayment = async () => (await pay.subscriptionPayments(remote.id)).data
         .filter((p) => !PAID_STATUSES.includes(p.status))
         .sort((x, y) => (x.dueDate ?? '').localeCompare(y.dueDate ?? ''))[0]
+      let first = await firstPayment()
+      // O Asaas pode levar um instante para gerar a primeira cobrança.
+      for (let i = 0; !first && i < 3; i++) {
+        await new Promise((r) => setTimeout(r, 1000))
+        first = await firstPayment()
+      }
       if (!first) throw new Error('Asaas não gerou a primeira cobrança da assinatura no Pix.')
       // A assinatura fica no valor normal (é ele que o Pix Automático autoriza); só a 1ª cobrança tem o desconto.
       let charged = Math.round(first.value * 100)
@@ -659,6 +685,12 @@ async function privateRoutes(path: string, req: Request, actor: Actor, deps: Dep
     if (!b?.email || !b.password || !b.barberId || !b.name) return fail('Dados incompletos.', 400)
     await db.setStaff({ email: b.email, password: b.password, role: 'barber', barberId: b.barberId, name: b.name })
     return json({ ok: true })
+  }
+
+  if (path === '/api/client-access/remove' && req.method === 'POST') {
+    const b = (await req.json().catch(() => null)) as { clientId?: unknown } | null
+    if (typeof b?.clientId !== 'string') return fail('Dados inválidos.', 400)
+    return json({ removed: await db.clientRemove(b.clientId) })
   }
 
   if (path === '/api/status' && req.method === 'GET') {

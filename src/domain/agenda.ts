@@ -61,26 +61,28 @@ export function workWindow(s: DbState, barber: Barber, date: DateKey): { open: n
 /** Explica por que o horário não serve, ou null se está livre. */
 export function slotProblem(
   s: DbState,
-  q: { barberId: ID; start: ISO; end: ISO; ignoreId?: ID },
+  q: { barberId: ID; start: ISO; end: ISO; ignoreId?: ID; free?: boolean },
 ): string | null {
   const barber = s.barbers.find((b) => b.id === q.barberId)
   if (!barber || !barber.active) return 'Profissional indisponível.'
   const date = dateKey(q.start)
-  if (dateKey(addMinutes(q.end, -1)) !== date) return 'O atendimento precisa terminar no mesmo dia.'
-  const win = workWindow(s, barber, date)
-  if (!win) return `${barber.name} não atende neste dia.`
-  const startMin = minutesOf(timeOf(q.start))
-  const endMin = startMin + (new Date(q.end).getTime() - new Date(q.start).getTime()) / 60000
-  if (startMin < win.open || endMin > win.close) return 'Fora do horário de funcionamento.'
-  if (barber.breakStart && barber.breakEnd) {
-    const bs = minutesOf(barber.breakStart)
-    const be = minutesOf(barber.breakEnd)
-    if (startMin < be && bs < endMin) return `Horário de intervalo de ${barber.name}.`
+  if (dateKey(q.end) !== date) return 'O atendimento precisa terminar no mesmo dia.'
+  if (!q.free) {
+    const win = workWindow(s, barber, date)
+    if (!win) return `${barber.name} não atende neste dia.`
+    const startMin = minutesOf(timeOf(q.start))
+    const endMin = startMin + (new Date(q.end).getTime() - new Date(q.start).getTime()) / 60000
+    if (startMin < win.open || endMin > win.close) return 'Fora do horário de funcionamento.'
+    if (barber.breakStart && barber.breakEnd) {
+      const bs = minutesOf(barber.breakStart)
+      const be = minutesOf(barber.breakEnd)
+      if (startMin < be && bs < endMin) return `Horário de intervalo de ${barber.name}.`
+    }
+    const block = s.blocks.find(
+      (b) => (b.barberId === null || b.barberId === q.barberId) && overlaps(q.start, q.end, b.start, b.end),
+    )
+    if (block) return `Horário bloqueado${block.reason ? `: ${block.reason}` : ''}.`
   }
-  const block = s.blocks.find(
-    (b) => (b.barberId === null || b.barberId === q.barberId) && overlaps(q.start, q.end, b.start, b.end),
-  )
-  if (block) return `Horário bloqueado${block.reason ? `: ${block.reason}` : ''}.`
   const clash = appointmentsOn(s, date).find(
     (a) =>
       a.id !== q.ignoreId &&
@@ -152,7 +154,7 @@ function insertAppointment(
     if (!must(s.services.find((x) => x.id === id), 'Serviço').active) fail('inactive_service', 'Serviço inativo.')
   }
   const end = addMinutes(i.start, durationOf(s, i.serviceIds))
-  const problem = slotProblem(s, { barberId: i.barberId, start: i.start, end })
+  const problem = slotProblem(s, { barberId: i.barberId, start: i.start, end, free: i.source !== 'online' })
   if (problem) fail('slot_taken', problem)
   const appt: Appointment = {
     id: ctx.id(),
@@ -194,7 +196,7 @@ export const rescheduleAppointment: Command<{ id: ID; barberId: ID; start: ISO }
   if (new Date(i.start) < new Date(ctx.now)) fail('past', 'Não é possível remarcar para o passado.')
   const s = base(d)
   const end = addMinutes(i.start, durationOf(s, a.serviceIds))
-  const problem = slotProblem(s, { barberId: i.barberId, start: i.start, end, ignoreId: a.id })
+  const problem = slotProblem(s, { barberId: i.barberId, start: i.start, end, ignoreId: a.id, free: true })
   if (problem) fail('slot_taken', problem)
   const freed = { barberId: a.barberId, start: a.start, end: a.end }
   a.barberId = i.barberId
@@ -334,7 +336,10 @@ export const bookOnline: Command<
   let client = d.clients.find((c) => c.phone === phone)
   if (client) {
     if (!client.email) client.email = email
-    if (!client.birthDate) {
+    // E-mail diferente pode ser outra pessoa usando este celular: não mexe na data, que protege a conta.
+    if (client.email.toLowerCase() !== email) {
+      // Mantém o cadastro como está.
+    } else if (!client.birthDate) {
       client.birthDate = i.birthDate
       client.birthday = i.birthDate.slice(5)
     } else client.birthday = client.birthDate.slice(5)

@@ -13,7 +13,7 @@ import { Link } from 'react-router-dom'
 import { exec, getCtx, nowISO, useActor, useDb } from '@/data/store'
 import {
   addToWaitlist, availableSlots, cancelAppointment, canTransition, createAppointment, createBlock, durationOf, findFitIns,
-  priceOf, rescheduleAppointment, setAppointmentStatus,
+  priceOf, rescheduleAppointment, setAppointmentStatus, slotProblem,
 } from '@/domain/agenda'
 import { matchesClientSearch, upsertClient } from '@/domain/clients'
 import { DomainError } from '@/domain/errors'
@@ -21,7 +21,7 @@ import { METHOD_LABEL } from '@/domain/finance'
 import { formatBRL } from '@/domain/money'
 import { activeSubscription, birthdayGiftFor, checkout, quote, type CheckoutItem } from '@/domain/sales'
 import { planDaysLabel, planValidOn } from '@/domain/subscriptions'
-import { addDays, brDate, dateKey, dayLabel, timeOf, toISO, weekdayLabel } from '@/domain/time'
+import { addDays, addMinutes, brDate, dateKey, dayLabel, timeOf, toISO, weekdayLabel } from '@/domain/time'
 import type { Appointment, AppointmentStatus, DateKey, ID, ISO, PaymentMethod } from '@/domain/types'
 import {
   Avatar, Badge, Button, Chips, ConfirmSheet, cx, Field, IconButton, Input, MoneyInput, Row, Sheet, Textarea, Toggle, attempt, toast,
@@ -159,7 +159,7 @@ function DatePicker({ value, onChange, days = 14, allowPast = false }: { value: 
 }
 
 function SlotGrid({ slots, value, onPick, now }: { slots: ISO[]; value: ISO | null; onPick: (s: ISO) => void; now: ISO }) {
-  if (slots.length === 0) return <p className="rounded-xl bg-raised p-3 text-sm text-muted">Sem horário livre neste dia.</p>
+  if (slots.length === 0) return <p className="rounded-xl bg-raised p-3 text-sm text-muted">Sem horários sugeridos neste dia. Você pode informar outro horário.</p>
   return (
     <div className="grid grid-cols-4 gap-1.5">
       {slots.map((s) => (
@@ -178,6 +178,21 @@ function SlotGrid({ slots, value, onPick, now }: { slots: ISO[]; value: ISO | nu
   )
 }
 
+function OtherTime({ date, start, onPick, problem, warning }: {
+  date: DateKey; start: ISO | null; onPick: (start: ISO | null) => void; problem: string | null; warning: string | null
+}) {
+  return (
+    <div>
+      <Field label="Outro horário">
+        <Input type="time" step={60} value={start && dateKey(start) === date ? timeOf(start) : ''}
+          onChange={(e) => onPick(e.target.value ? toISO(date, e.target.value) : null)} />
+      </Field>
+      {problem && <p role="alert" className="mt-1.5 rounded-xl bg-bad/10 p-2.5 text-sm text-bad">{problem}</p>}
+      {!problem && warning && <p className="mt-1.5 rounded-xl bg-warn/10 p-2.5 text-sm text-warn">{warning} Você pode marcar mesmo assim.</p>}
+    </div>
+  )
+}
+
 /* ---------- novo agendamento ---------- */
 
 export function BookingSheet({ onClose, initial }: {
@@ -191,7 +206,7 @@ export function BookingSheet({ onClose, initial }: {
   const [clientId, setClientId] = useState<ID | null>(initial?.clientId ?? null)
   const [serviceIds, setServiceIds] = useState<ID[]>(initial?.serviceIds ?? [])
   const [barberId, setBarberId] = useState<ID | null>(initial?.barberId ?? actor.barberId ?? barbers[0]?.id ?? null)
-  const [date, setDate] = useState<DateKey>(initial?.date ?? dateKey(nowISO()))
+  const [date, setDate] = useState<DateKey>(initial?.date ?? dateKey(initial?.start ?? nowISO()))
   const [start, setStart] = useState<ISO | null>(initial?.start ?? null)
   const [notes, setNotes] = useState('')
   const fitIn = Boolean(initial?.fitIn)
@@ -217,9 +232,10 @@ export function BookingSheet({ onClose, initial }: {
     setServiceIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
   }
 
-  const validSlot = start && (fitIn
-    ? [...recentFits, ...fits].some((f) => f.barberId === barberId && f.start === start)
-    : slots.includes(start))
+  const end = start && duration ? addMinutes(start, duration) : null
+  const freeProblem = start && end && barberId ? slotProblem(db, { barberId, start, end, free: true }) : null
+  const warning = start && end && barberId && !freeProblem ? slotProblem(db, { barberId, start, end }) : null
+  const validSlot = Boolean(start && end && barberId && dateKey(start) === date && !freeProblem)
   const canSave = Boolean(clientId && barberId && serviceIds.length > 0 && validSlot)
   const saveLabel = serviceIds.length === 0 ? 'Escolha o serviço'
     : !barberId ? 'Escolha o profissional'
@@ -263,6 +279,16 @@ export function BookingSheet({ onClose, initial }: {
         <span className="mb-1.5 block text-[13px] font-bold text-muted">Serviços</span>
         <Chips multi value={serviceIds} onChange={toggleService} options={services.map((s) => ({ value: s.id, label: s.name, sub: `${s.durationMin}min` }))} />
       </div>
+      {barbers.length > 1 && (
+        <div>
+          <span className="mb-1.5 block text-[13px] font-bold text-muted">Profissional</span>
+          <Chips value={barberId} onChange={(id) => { setBarberId(id); setStart(null) }} options={barbers.map((b) => ({ value: b.id, label: b.name }))} />
+        </div>
+      )}
+      <div>
+        <span className="mb-1.5 block text-[13px] font-bold text-muted">Dia</span>
+        <DatePicker value={date} allowPast onChange={(d) => { setDate(d); setStart(null) }} />
+      </div>
       {fitIn ? (
         <div>
           <span className="mb-1.5 block text-[13px] font-bold text-muted">Horários livres para encaixe</span>
@@ -276,11 +302,11 @@ export function BookingSheet({ onClose, initial }: {
                   key={`${f.barberId}${f.start}`}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => { setBarberId(f.barberId); setStart(f.start) }}
-                  className={cx('rounded-xl p-2.5 text-left', on ? 'bg-brass text-brass-ink' : 'bg-raised', f.start < now && !on && 'opacity-60')}
+                  onClick={() => { setBarberId(f.barberId); setDate(dateKey(f.start)); setStart(f.start) }}
+                  className={cx('min-h-11 rounded-xl p-2.5 text-left', on ? 'bg-brass text-brass-ink' : 'bg-raised', f.start < now && !on && 'opacity-60')}
                 >
                   <div className="tnum font-extrabold">{timeOf(f.start)} <span className="text-xs font-semibold opacity-70">{f.start < now ? 'hoje · já passou' : dateKey(f.start) === today ? 'hoje' : dayLabel(dateKey(f.start))}</span></div>
-                  <div className="text-[13px] opacity-75">{db.barbers.find((b) => b.id === f.barberId)?.name}</div>
+                  {barbers.length > 1 && <div className="text-[13px] opacity-75">{db.barbers.find((b) => b.id === f.barberId)?.name}</div>}
                 </button>
               )
             })}
@@ -288,22 +314,9 @@ export function BookingSheet({ onClose, initial }: {
         </div>
       ) : (
         <>
-          {barbers.length > 1 && (
-            <div>
-              <span className="mb-1.5 block text-[13px] font-bold text-muted">Profissional</span>
-              <Chips value={barberId} onChange={(id) => { setBarberId(id); setStart(null) }} options={barbers.map((b) => ({ value: b.id, label: b.name }))} />
-            </div>
-          )}
-          <div>
-            <span className="mb-1.5 block text-[13px] font-bold text-muted">Dia</span>
-            <DatePicker value={date} allowPast onChange={(d) => { setDate(d); setStart(null) }} />
-          </div>
           {duration > 0 && (
             <div>
               <span className="mb-1.5 block text-[13px] font-bold text-muted">Horário ({duration} min)</span>
-              {start && !slots.includes(start) && (
-                <p className="mb-2 rounded-xl bg-warn/15 p-2.5 text-sm text-warn">O horário das {timeOf(start)} não está livre para {duration} min. Escolha outro abaixo.</p>
-              )}
               <SlotGrid slots={slots} value={start} onPick={setStart} now={now} />
               {slots.length === 0 && clientId && (
                 <Button
@@ -323,6 +336,7 @@ export function BookingSheet({ onClose, initial }: {
           )}
         </>
       )}
+      {duration > 0 && <OtherTime date={date} start={start} onPick={setStart} problem={freeProblem} warning={warning} />}
       <Field label="Observação"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Opcional" /></Field>
     </Sheet>
   )
@@ -411,7 +425,14 @@ function RescheduleSheet({ appointment: a, onClose }: { appointment: Appointment
   const [start, setStart] = useState<ISO | null>(null)
   const duration = durationOf(db, a.serviceIds)
   const barbers = db.barbers.filter((b) => b.active)
-  const slots = availableSlots(db, barberId, date, duration, nowISO())
+  const now = nowISO()
+  const slots = availableSlots(db, barberId, date, duration, now)
+  const end = start ? addMinutes(start, duration) : null
+  const freeProblem = start && end
+    ? start < now ? 'Não é possível remarcar para o passado.' : slotProblem(db, { barberId, start, end, ignoreId: a.id, free: true })
+    : null
+  const warning = start && end && !freeProblem ? slotProblem(db, { barberId, start, end, ignoreId: a.id }) : null
+  const validSlot = Boolean(start && dateKey(start) === date && !freeProblem)
   return (
     <Sheet
       title="Remarcar"
@@ -420,7 +441,7 @@ function RescheduleSheet({ appointment: a, onClose }: { appointment: Appointment
         <Button
           variant="primary"
           block
-          disabled={!start}
+          disabled={!validSlot}
           onClick={() => {
             if (attempt(() => exec(rescheduleAppointment, { id: a.id, barberId, start: start as ISO }), 'Horário remarcado')) onClose()
           }}
@@ -431,7 +452,8 @@ function RescheduleSheet({ appointment: a, onClose }: { appointment: Appointment
     >
       <Chips value={barberId} onChange={(id) => { setBarberId(id); setStart(null) }} options={barbers.map((b) => ({ value: b.id, label: b.name }))} />
       <DatePicker value={date} onChange={(d) => { setDate(d); setStart(null) }} />
-      <SlotGrid slots={slots} value={start} onPick={setStart} now={nowISO()} />
+      <SlotGrid slots={slots} value={start} onPick={setStart} now={now} />
+      <OtherTime date={date} start={start} onPick={setStart} problem={freeProblem} warning={warning} />
     </Sheet>
   )
 }

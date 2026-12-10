@@ -56,7 +56,9 @@ export const startOnlineSubscription: Command<
   let client = d.clients.find((c) => c.phone === phone)
   if (client) {
     if (!client.email) client.email = email
-    if (!client.birthDate) {
+    if (client.email.toLowerCase() !== email) {
+      // E-mail diferente pode ser outra pessoa usando este celular: mantém o cadastro como está.
+    } else if (!client.birthDate) {
       client.birthDate = i.birthDate
       client.birthday = birthday
     } else client.birthday = client.birthDate.slice(5)
@@ -131,8 +133,20 @@ export const recordGatewayPayment: Command<GatewayRef & { paymentId: string; amo
   const pix = sub.gateway?.method === 'pix'
   const method = pix ? 'pix' : 'credit'
 
-  if (sub.status === 'pending') {
+  // Pagou um QR ou checkout de uma tentativa que já tinha saído da lista: o dinheiro entrou, então a assinatura vale.
+  const neverPaid = sub.status === 'cancelled' && !d.charges.some((c) => c.subscriptionId === sub.id && c.status === 'paid')
+  const hasOther = d.subscriptions.some((x) => x.id !== sub.id && x.clientId === sub.clientId && (x.status === 'active' || x.status === 'past_due'))
+  if (sub.status === 'pending' || (neverPaid && !hasOther)) {
+    for (const x of d.subscriptions) {
+      if (x.id !== sub.id && x.clientId === sub.clientId && x.status === 'pending') {
+        x.status = 'cancelled'
+        x.cancelledAt = ctx.now
+      }
+    }
     sub.status = 'active'
+    sub.cancelledAt = null
+    // Se a cobrança mensal já foi encerrada no Asaas, vale só o mês pago.
+    sub.autoRenew = !sub.gateway?.remoteClosed
     sub.startedAt = ctx.now
     sub.periodStart = today
     sub.periodEnd = addMonths(today, 1)
@@ -168,6 +182,13 @@ export const recordGatewayPayment: Command<GatewayRef & { paymentId: string; amo
   charge.gatewayPaymentId = i.paymentId
   if (sub.status === 'past_due' && !d.charges.some((c) => c.subscriptionId === sub.id && c.status === 'pending')) sub.status = 'active'
   closeChargeCommission(d, ctx, charge, today)
+  if (sub.status === 'cancelled') {
+    enqueue(d, ctx, {
+      channel: 'push', to: 'equipe', clientId: null, kind: 'new_subscriber', subject: 'Pagamento de assinatura cancelada',
+      body: `${clientName(d, sub)} pagou ${formatBRL(i.amountCents)} de uma assinatura já cancelada. Veja se é o caso de devolver pelo Asaas.`,
+      dedupeKey: `paid_cancelled:${i.paymentId}`,
+    })
+  }
   audit(d, ctx, 'assinatura.online.pagamento', sub.id, `pagamento=${i.paymentId}`)
   return 'paid'
 }
@@ -195,7 +216,7 @@ export const recordGatewayRefund: Command<{ paymentId: string }, boolean> = (d, 
   if (!charge || charge.gatewayRefunded) return false
   charge.gatewayRefunded = true
   d.transactions.push({
-    id: ctx.id(), type: 'out', category: 'assinatura', amountCents: charge.amountCents, method: 'credit', at: ctx.now,
+    id: ctx.id(), type: 'out', category: 'assinatura', amountCents: charge.amountCents, method: charge.method ?? 'credit', at: ctx.now,
     description: 'Estorno de mensalidade no Asaas', saleId: null, reversalOf: null, reversed: false,
   })
   enqueue(d, ctx, {

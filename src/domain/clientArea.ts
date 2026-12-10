@@ -1,5 +1,9 @@
 // Área do cliente no app instalado: só os dados da própria pessoa, nunca de outros clientes.
-import { normalizePhone } from './agenda'
+import { isValidEmail, normalizePhone } from './agenda'
+import { validBirthDate } from './clients'
+import { audit, type Command } from './engine'
+import { fail } from './errors'
+import { enqueue, welcomeMessage } from './messages'
 import { birthdayGiftFor } from './sales'
 import { firstMonthPrice, planDaysLabel } from './subscriptions'
 import { dateKey } from './time'
@@ -40,11 +44,34 @@ export interface ClientArea {
   clubFromCents: Cents | null
 }
 
-/** Cliente pelo celular e data de nascimento (o que ele já informou ao agendar). */
-export function findClientForLogin(s: DbState, phone: string, birthDate: string): ID | null {
-  const p = normalizePhone(phone)
-  if (p.length < 10 || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null
-  return s.clients.find((c) => c.phone === p && c.birthDate === birthDate)?.id ?? null
+/**
+ * Cliente criando a própria conta. O e-mail não é confirmado, então quem já tem cadastro precisa
+ * acertar um dado dele: sem isso, saber o celular de alguém bastaria para ver os horários da pessoa.
+ */
+export const registerClient: Command<{ name: string; phone: string; email: string; birthDate: string }, ID> = (d, i, ctx) => {
+  const phone = normalizePhone(i.phone)
+  const email = i.email.trim().toLowerCase()
+  if (i.name.trim().length < 2) fail('bad_name', 'Informe seu nome.')
+  if (phone.length < 10 || phone.length > 11) fail('bad_phone', 'Informe um celular com DDD.')
+  if (!isValidEmail(email)) fail('bad_email', 'Informe um e-mail válido.')
+  if (!validBirthDate(i.birthDate, dateKey(ctx.now))) fail('bad_birthday', 'Informe sua data de nascimento.')
+  const birthday = i.birthDate.slice(5)
+  const existing = d.clients.find((c) => c.phone === phone)
+  if (!existing) {
+    const client = { id: ctx.id(), name: i.name.trim(), phone, email, birthDate: i.birthDate, birthday, notes: '', marketingOptIn: false, stamps: 0, rewards: 0, createdAt: ctx.now }
+    d.clients.push(client)
+    enqueue(d, ctx, welcomeMessage(client))
+    audit(d, ctx, 'cliente.conta', client.id)
+    return client.id
+  }
+  const matches = existing.birthDate ? existing.birthDate === i.birthDate
+    : (!existing.birthday || existing.birthday === birthday) && (!existing.email || existing.email.toLowerCase() === email)
+  if (!matches) fail('mismatch', 'Esse celular já tem cadastro com outros dados. Confira o e-mail e a data de nascimento ou fale com a barbearia.')
+  if (!existing.email) existing.email = email
+  if (!existing.birthDate) existing.birthDate = i.birthDate
+  existing.birthday = birthday
+  audit(d, ctx, 'cliente.conta', existing.id)
+  return existing.id
 }
 
 export function clientAreaView(s: DbState, clientId: ID, now: ISO): ClientArea | null {
