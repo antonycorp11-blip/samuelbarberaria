@@ -60,6 +60,8 @@ export interface Service {
   priceCents: Cents
   durationMin: number
   active: boolean
+  /** Comissão do barbeiro neste serviço: porcentagem do valor. Sem valor, vale a do barbeiro. */
+  commissionBps?: Bps | null
 }
 
 export interface Barber {

@@ -155,7 +155,7 @@ export function publicView(s: DbState, now: string): DbState {
   return {
     ...emptyState(),
     settings: { ...s.settings, feeBps: emptyState().settings.feeBps, subscriptionCommissionBps: 0, asaasFees: undefined, pixKey: '', pixCity: undefined },
-    services: s.services.filter((x) => x.active),
+    services: s.services.filter((x) => x.active).map((x) => ({ ...x, commissionBps: null })),
     plans: s.plans.filter((p) => p.active),
     barbers: s.barbers
       .filter((b) => b.active)

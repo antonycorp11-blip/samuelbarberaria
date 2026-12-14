@@ -3,14 +3,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, exec, getState, logout, useActor, useDb } from '@/data/store'
 import { updateSettings, upsertService } from '@/domain/catalog'
-import { formatBRL } from '@/domain/money'
+import { formatBps, formatBRL } from '@/domain/money'
 import { weekdayNames } from '@/domain/time'
 import type { PaymentMethod, Service } from '@/domain/types'
 import { METHOD_LABEL } from '@/domain/finance'
 import { SHOP_PIX_KEY } from '@/domain/pix'
 import { showFailure } from '@/ui/failure'
 import {
-  attempt, Badge, Button, Card, Field, Input, List, MoneyInput, PageHeader, PercentInput, Row, Section, Sheet, toast, Toggle,
+  attempt, Badge, Button, Card, Field, Input, List, MoneyInput, PageHeader, PercentInput, Row, Section, Segmented, Sheet, toast, Toggle,
 } from '@/ui/kit'
 
 function ServiceForm({ service, onClose }: { service?: Service; onClose: () => void }) {
@@ -18,8 +18,16 @@ function ServiceForm({ service, onClose }: { service?: Service; onClose: () => v
   const [price, setPrice] = useState(service?.priceCents ?? 0)
   const [duration, setDuration] = useState(String(service?.durationMin ?? 30))
   const [active, setActive] = useState(service?.active ?? true)
+  const [commissionMode, setCommissionMode] = useState<'barber' | 'percent'>(service?.commissionBps != null ? 'percent' : 'barber')
+  const [percent, setPercent] = useState(service?.commissionBps != null ? String(service.commissionBps / 100).replace('.', ',') : '')
   const save = () => {
-    const ok = attempt(() => exec(upsertService, { id: service?.id, name, priceCents: price, durationMin: Number(duration), active }), 'Serviço salvo')
+    let commissionBps: number | null = null
+    if (commissionMode === 'percent') {
+      const n = Number(percent.trim().replace(',', '.'))
+      if (!percent.trim() || !Number.isFinite(n)) return toast.bad('Informe a porcentagem da comissão.')
+      commissionBps = Math.round(n * 100)
+    }
+    const ok = attempt(() => exec(upsertService, { id: service?.id, name, priceCents: price, durationMin: Number(duration), active, commissionBps }), 'Serviço salvo')
     if (ok) onClose()
   }
   return (
@@ -27,6 +35,12 @@ function ServiceForm({ service, onClose }: { service?: Service; onClose: () => v
       <Field label="Nome"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Preço"><MoneyInput value={price} onChange={setPrice} /></Field>
       <Field label="Duração (minutos)"><Input inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} /></Field>
+      <Field label="Comissão do barbeiro" hint={commissionMode === 'barber' ? 'Usa a porcentagem de serviços do cadastro de cada barbeiro.' : 'Vale para qualquer barbeiro que fizer este serviço.'}>
+        <Segmented value={commissionMode} onChange={setCommissionMode} options={[
+          { value: 'barber', label: 'Padrão do barbeiro' }, { value: 'percent', label: 'Própria (%)' },
+        ]} />
+      </Field>
+      {commissionMode === 'percent' && <Field label="Porcentagem sobre o valor do serviço"><Input inputMode="decimal" placeholder="Ex.: 50" value={percent} onChange={(e) => setPercent(e.target.value)} /></Field>}
       {service && <Toggle checked={active} onChange={setActive} label="Ativo" />}
     </Sheet>
   )
@@ -159,7 +173,7 @@ export default function SettingsPage() {
           <Section title="Serviços" action={<Button variant="link" className="min-h-8 px-1 text-sm" onClick={() => setService('new')}><Plus size={16} /> Novo</Button>}>
             <List>
               {db.services.map((s) => (
-                <Row key={s.id} title={s.name} sub={`${s.durationMin} min`} right={s.active ? formatBRL(s.priceCents) : <Badge>Inativo</Badge>} onClick={() => setService(s)} />
+                <Row key={s.id} title={s.name} sub={`${s.durationMin} min${s.commissionBps != null ? ` · comissão ${formatBps(s.commissionBps)}` : ''}`} right={s.active ? formatBRL(s.priceCents) : <Badge>Inativo</Badge>} onClick={() => setService(s)} />
               ))}
             </List>
           </Section>

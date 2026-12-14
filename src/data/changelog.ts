@@ -8,6 +8,16 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-14-comissao-por-servico',
+    date: '2026-12-14',
+    title: 'Comissão própria em cada serviço',
+    items: [
+      'Ao editar um serviço, em “Comissão do barbeiro”, escolha “Própria (%)” e digite a porcentagem que o barbeiro ganha naquele serviço.',
+      'Ela vale para qualquer barbeiro que fizer o serviço. Em “Padrão do barbeiro”, continua valendo a porcentagem do cadastro de cada um, como antes.',
+      'Só vale para os atendimentos fechados daqui para frente: comissões já lançadas não mudam.',
+    ],
+  },
+  {
     id: '2026-12-09-agenda-livre',
     date: '2026-12-09',
     title: 'Agenda livre e conta do cliente com senha',

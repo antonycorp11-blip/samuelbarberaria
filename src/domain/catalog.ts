@@ -1,20 +1,30 @@
 import { audit, must, requireOwner, type Command } from './engine'
 import { fail } from './errors'
-import type { Cents, ID, Settings } from './types'
+import type { Bps, Cents, ID, Settings } from './types'
 
-export const upsertService: Command<{ id?: ID; name: string; priceCents: Cents; durationMin: number; active?: boolean }, ID> = (d, i, ctx) => {
+export const upsertService: Command<
+  { id?: ID; name: string; priceCents: Cents; durationMin: number; active?: boolean; commissionBps?: Bps | null },
+  ID
+> = (d, i, ctx) => {
   requireOwner(ctx)
   if (!i.name.trim()) fail('bad_name', 'Informe o nome do serviço.')
   if (i.priceCents < 0) fail('bad_price', 'Preço inválido.')
   if (i.durationMin <= 0 || i.durationMin % 5 !== 0) fail('bad_duration', 'A duração deve ser múltipla de 5 minutos.')
+  const bps = i.commissionBps ?? null
+  if (bps !== null && (!Number.isInteger(bps) || bps < 0 || bps > 10000)) fail('bad_commission', 'A comissão deve ficar entre 0% e 100%.')
   const current = i.id ? must(d.services.find((x) => x.id === i.id), 'Serviço') : null
   if (current) {
-    Object.assign(current, { ...i, name: i.name.trim(), active: i.active ?? current.active })
-    audit(d, ctx, 'servico.editar', current.id)
+    current.name = i.name.trim()
+    current.priceCents = i.priceCents
+    current.durationMin = i.durationMin
+    current.active = i.active ?? current.active
+    // Sem o campo, mantém a comissão que já estava; null volta para a do barbeiro.
+    if (i.commissionBps !== undefined) current.commissionBps = bps
+    audit(d, ctx, 'servico.editar', current.id, bps !== null ? `comissao=${bps}` : undefined)
     return current.id
   }
   const id = ctx.id()
-  d.services.push({ id, name: i.name.trim(), priceCents: i.priceCents, durationMin: i.durationMin, active: true })
+  d.services.push({ id, name: i.name.trim(), priceCents: i.priceCents, durationMin: i.durationMin, active: true, commissionBps: bps })
   return id
 }
 
