@@ -8,6 +8,15 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-16-erro-cliente',
+    date: '2026-12-16',
+    title: 'Cliente não vê mais tela de erro técnico',
+    items: [
+      'No agendamento, no clube e na conta do cliente, a tela “Algo falhou” não aparece mais. Se algo falhar, o aviso vai direto para o suporte.',
+      'Essa tela continua aparecendo só para você e a equipe.',
+    ],
+  },
+  {
     id: '2026-12-16-semana-e-descritivo',
     date: '2026-12-16',
     title: 'Financeiro por semana e descritivo de cada barbeiro',

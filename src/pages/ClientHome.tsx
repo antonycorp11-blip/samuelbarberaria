@@ -1,7 +1,7 @@
 import { CalendarPlus, Crown, Gift, LogOut, Phone, Scissors } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '@/data/store'
+import { ApiError, api } from '@/data/store'
 import type { ClientArea, ClientAreaVisit } from '@/domain/clientArea'
 import { formatBRL } from '@/domain/money'
 import { brDate, dateKey, timeOf, weekdayLabel } from '@/domain/time'
@@ -56,7 +56,7 @@ function Welcome({ onEnter }: { onEnter: (a: ClientAccount) => void }) {
         method: 'POST', body: JSON.stringify(creating ? { name, phone, birthDate, email, password } : { email, password }),
       }))
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível entrar.')
+      toast.bad(e instanceof ApiError ? e.message : 'Não foi possível entrar. Confira a internet e tente de novo.')
     }
     setBusy(false)
   }
@@ -153,7 +153,7 @@ export default function ClientHomePage() {
       toast.ok('Horário cancelado')
       void load(account)
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível cancelar.')
+      toast.bad(e instanceof ApiError ? e.message : 'Não foi possível cancelar. Confira a internet e tente de novo.')
     }
   }
 

@@ -1,7 +1,7 @@
 import { Check, Copy, CreditCard, Crown, QrCode } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { api, nowISO } from '@/data/store'
+import { ApiError, api, nowISO } from '@/data/store'
 import { formatBps, formatBRL } from '@/domain/money'
 import { firstMonthPrice, planDaysLabel } from '@/domain/subscriptions'
 import { dateKey } from '@/domain/time'
@@ -151,7 +151,7 @@ export default function PublicClubPage() {
       }
       setBusy(false)
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível continuar.')
+      toast.bad(e instanceof ApiError ? e.message : 'Não foi possível continuar. Confira a internet e tente de novo.')
       setBusy(false)
     }
   }

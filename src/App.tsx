@@ -126,7 +126,12 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
     showFailure({ error, action: 'render', component: info.componentStack?.trim().split('\n')[0], reload: true })
   }
   render() {
-    if (this.state.failed) return <div className="grid min-h-dvh place-items-center p-6 text-center text-bad">A tela falhou. Recarregue o app para tentar novamente.</div>
+    if (this.state.failed) return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="font-semibold">Esta tela não abriu direito.</p>
+        <button type="button" onClick={() => location.reload()} className="min-h-12 rounded-xl bg-brass px-5 font-bold text-brass-ink">Tentar de novo</button>
+      </div>
+    )
     return this.props.children
   }
 }

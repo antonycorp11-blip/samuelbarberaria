@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { recentTouches, report } from '@/integrations/diagnostics'
+import { isClientScreen, recentTouches, report } from '@/integrations/diagnostics'
 
 export type FailureInfo = {
   error?: unknown
@@ -92,6 +92,8 @@ export function showFailure(info: FailureInfo = {}): string {
     touches: recentTouches(), formState: info.formState,
   })
   void report('falha', { codigo, texto })
+  // O painel técnico é só para a equipe. O cliente segue usando a tela normalmente.
+  if (isClientScreen()) return codigo
   if (snapshot.current) emit({ ...snapshot, more: snapshot.more + 1 })
   else emit({ current: { codigo, texto, mode: info.mode ?? 'falha', reload: Boolean(info.reload) }, more: 0 })
   return codigo
@@ -105,7 +107,7 @@ const subscribe = (listener: () => void) => {
 export function FailurePanel() {
   const { current, more } = useSyncExternalStore(subscribe, () => snapshot)
   const [copied, setCopied] = useState(false)
-  if (!current) return null
+  if (!current || isClientScreen()) return null
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-3 pt-safe" role="dialog" aria-modal="true" aria-label="Detalhes da falha">
       <div className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-bad/40 bg-surface text-ink shadow-2xl">

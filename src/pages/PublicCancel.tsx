@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api } from '@/data/store'
+import { ApiError, api } from '@/data/store'
 import { brDate, dateKey, timeOf, weekdayLabel } from '@/domain/time'
 import { Button, Card, toast } from '@/ui/kit'
 
@@ -26,7 +26,7 @@ export default function PublicCancelPage() {
   useEffect(() => {
     api<Info>(`/api/public/appointment?id=${encodeURIComponent(id)}&t=${encodeURIComponent(t)}`)
       .then(setInfo)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Link inválido.'))
+      .catch((e) => setError(e instanceof ApiError ? e.message : 'Não foi possível abrir. Confira a internet e tente de novo.'))
   }, [id, t])
 
   const cancel = async () => {
@@ -35,7 +35,7 @@ export default function PublicCancelPage() {
       await api('/api/public/appointment/cancel', { method: 'POST', body: JSON.stringify({ id, t }) })
       setDone(true)
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível cancelar.')
+      toast.bad(e instanceof ApiError ? e.message : 'Não foi possível cancelar. Confira a internet e tente de novo.')
     }
     setBusy(false)
   }

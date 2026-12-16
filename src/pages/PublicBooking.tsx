@@ -1,6 +1,6 @@
 import { CalendarPlus, Check, ChevronLeft, Crown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, nowISO } from '@/data/store'
+import { ApiError, api, nowISO } from '@/data/store'
 import { durationOf, onlineSlots, priceOf, type FitIn } from '@/domain/agenda'
 import { formatBRL } from '@/domain/money'
 import { firstMonthPrice } from '@/domain/subscriptions'
@@ -149,7 +149,7 @@ export default function PublicBookingPage() {
       setEditing(false)
       setStep('done')
     } catch (e) {
-      toast.bad(e instanceof Error ? e.message : 'Não foi possível agendar.')
+      toast.bad(e instanceof ApiError ? e.message : 'Não foi possível agendar. Confira a internet e tente de novo.')
     }
     setBusy(false)
   }
