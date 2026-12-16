@@ -46,6 +46,12 @@ export const waTemplates = {
   generic: (s: DbState, c: Client) => `Oi, ${first(c)}! Aqui é da ${s.settings.shopName}.`,
 }
 
+/** Convite para o barbeiro entrar no app. A senha nunca vai na mensagem. */
+export function staffInvite(shop: string, name: string, email: string, link: string) {
+  const login = email.trim() ? `\n\nSeu login: ${email.trim()}` : ''
+  return `Fala, ${name.trim().split(' ')[0]}! Aqui está o seu acesso ao app da ${shop} 💈\n\nEntre por este link:\n👉 ${link}${login}\nA senha eu te passo separado.\n\nLá você vê sua agenda e suas comissões.`
+}
+
 function bookingUrl(_s: DbState) {
   return typeof location === 'undefined' ? '/agendar' : `${location.origin}/agendar`
 }

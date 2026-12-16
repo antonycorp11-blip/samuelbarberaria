@@ -286,7 +286,7 @@ export const checkout: Command<CheckoutInput, Sale> = (d, i, ctx) => {
     const amountCents = fixed !== null ? Math.min(fixed * it.qty, baseCents) : applyBps(baseCents, bps)
     if (baseCents > 0 && amountCents > 0) {
       d.commissions.push({
-        id: ctx.id(), barberId: worker.id, saleId, chargeId: null, kind: it.kind, baseCents, bps,
+        id: ctx.id(), barberId: worker.id, saleId, saleItemId: it.id, chargeId: null, kind: it.kind, baseCents, bps,
         amountCents, status: 'pending', payoutId: null, at: ctx.now,
       })
     }

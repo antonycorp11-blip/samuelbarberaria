@@ -6,11 +6,12 @@ import {
 } from '@/domain/finance'
 import { formatBps, formatBRL } from '@/domain/money'
 import { refundSale } from '@/domain/sales'
-import { addDays, brDate, dateKey, dayLabel, endOfMonth, monthLabel, startOfMonth, timeOf } from '@/domain/time'
+import { brDate, dateKey, dayLabel, periodOf, timeOf, type Period } from '@/domain/time'
 import type { DateKey, ID, PaymentMethod, Sale, Transaction, TxCategory } from '@/domain/types'
 import {
   attempt, Button, Card, Chips, ConfirmSheet, cx, Empty, Field, IconButton, Input, List, MoneyInput, PageHeader, Row, Section, Segmented, Select, Sheet, Stat,
 } from '@/ui/kit'
+import { PeriodPicker } from '@/ui/period'
 
 const METHODS = (Object.keys(METHOD_LABEL) as PaymentMethod[]).map((value) => ({ value, label: METHOD_LABEL[value] }))
 
@@ -115,12 +116,12 @@ export default function FinancePage() {
   const db = useDb()
   const today = dateKey(nowISO())
   const [tab, setTab] = useState<'summary' | 'entries' | 'flow' | 'dre'>('summary')
-  const [month, setMonth] = useState(startOfMonth(today))
+  const [period, setPeriod] = useState<Period>({ mode: 'month', anchor: today })
   const [entry, setEntry] = useState<'in' | 'out' | null>(null)
   const [saleId, setSaleId] = useState<ID | null>(null)
   const [undo, setUndo] = useState<Transaction | null>(null)
-  const from = month
-  const to = endOfMonth(month) < today ? endOfMonth(month) : today
+  const { from, to: end } = periodOf(period)
+  const to = end < today ? end : today
   const r = useMemo(() => dre(db, from, to), [db, from, to])
   const byMethod = useMemo(() => balanceByMethod(db, from, to), [db, from, to])
   const flow = useMemo(() => cashFlow(db, from, to).reverse(), [db, from, to])
@@ -136,7 +137,6 @@ export default function FinancePage() {
       <PageHeader
         back
         title="Financeiro"
-        sub={monthLabel(month)}
         action={
           <div className="flex gap-2">
             <IconButton label="Nova entrada" onClick={() => setEntry('in')}><Plus size={20} /></IconButton>
@@ -145,10 +145,7 @@ export default function FinancePage() {
         }
       />
       <div className="space-y-2 px-4">
-        <div className="flex items-center gap-2">
-          <Button className="flex-1 text-sm" onClick={() => setMonth(startOfMonth(addDays(month, -1)))}>‹ Mês anterior</Button>
-          <Button className="flex-1 text-sm" disabled={endOfMonth(month) >= today} onClick={() => setMonth(startOfMonth(addDays(endOfMonth(month), 1)))}>Próximo ›</Button>
-        </div>
+        <PeriodPicker period={period} today={today} onChange={setPeriod} />
         <Segmented
           value={tab}
           onChange={setTab}
@@ -172,7 +169,7 @@ export default function FinancePage() {
 
       {tab === 'entries' && (
         <div className="px-4 pt-3">
-          {entries.length === 0 ? <Empty title="Sem lançamentos neste mês" /> : (
+          {entries.length === 0 ? <Empty title={period.mode === 'week' ? 'Sem lançamentos nesta semana' : 'Sem lançamentos neste mês'} /> : (
             <List>
               {entries.map((t) => (
                 <Row

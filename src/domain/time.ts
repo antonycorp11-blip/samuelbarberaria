@@ -93,3 +93,32 @@ export function monthLabel(date: DateKey): string {
 export function brDate(date: DateKey): string {
   return `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
 }
+
+/** Período visto nas telas: a semana (segunda a domingo) ou o mês que contém `anchor`. */
+export interface Period {
+  mode: 'week' | 'month'
+  anchor: DateKey
+}
+
+export function periodOf(p: Period): { from: DateKey; to: DateKey } {
+  if (p.mode === 'month') return { from: startOfMonth(p.anchor), to: endOfMonth(p.anchor) }
+  const from = startOfWeek(p.anchor)
+  return { from, to: addDays(from, 6) }
+}
+
+export function shiftPeriod(p: Period, step: 1 | -1): Period {
+  const { from, to } = periodOf(p)
+  return { ...p, anchor: step > 0 ? addDays(to, 1) : addDays(from, -1) }
+}
+
+/** Troca entre semana e mês sem sair de onde a pessoa está; no período atual, fica no dia de hoje. */
+export function switchPeriod(p: Period, mode: Period['mode'], today: DateKey): Period {
+  const { from, to } = periodOf(p)
+  return { mode, anchor: from <= today && today <= to ? today : p.anchor }
+}
+
+export function periodLabel(p: Period): string {
+  const { from, to } = periodOf(p)
+  if (p.mode === 'month') return monthLabel(from)
+  return from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8, 10))} a ${dayLabel(to)}` : `${dayLabel(from)} a ${dayLabel(to)}`
+}

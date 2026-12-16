@@ -251,6 +251,8 @@ export interface Commission {
   id: ID
   barberId: ID
   saleId: ID | null
+  /** Item da venda que gerou a comissão. Comissões antigas não têm. */
+  saleItemId?: ID
   chargeId: ID | null
   kind: 'service' | 'product' | 'subscription' | 'reversal'
   baseCents: Cents

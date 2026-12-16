@@ -8,6 +8,17 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-16-semana-e-descritivo',
+    date: '2026-12-16',
+    title: 'Financeiro por semana e descritivo de cada barbeiro',
+    items: [
+      'No Financeiro, escolha “Semana” ou “Mês” e use as setas para voltar ou avançar. A semana vai de segunda a domingo.',
+      'Em Equipe, toque no barbeiro para ver tudo o que ele fez: serviço, cliente, valor, porcentagem e quanto ganhou de comissão, por semana ou por mês.',
+      'Para pagar uma semana que já fechou, volte até ela e toque em “Pagar”: entra o que está pendente até o domingo daquela semana.',
+      'Ao cadastrar um barbeiro, o app já abre “Cadastro e acesso”, onde você cria a senha e envia o link de entrada pelo WhatsApp.',
+    ],
+  },
+  {
     id: '2026-12-14-comissao-por-servico',
     date: '2026-12-14',
     title: 'Comissão própria em cada serviço',
